@@ -1,0 +1,60 @@
+plugins {
+    id 'java'
+}
+
+group = 'io.github.kartoffell'
+version = '1.1'
+
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(25))
+}
+
+tasks.compileJava {
+    options.incremental(true)
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = "papermc"
+        url = uri("https://repo.papermc.io/repository/maven-public/")
+    }
+    maven {
+        url = uri("https://repo.opencollab.dev/main/")
+    }
+    maven {
+        name = "Minecraft Libraries"
+        url = uri("https://libraries.minecraft.net")
+    }
+    flatDir {
+        dirs("libs")
+    }
+}
+
+var copyJarToGenerated = tasks.register('copyJarToGenerated', Copy) {
+    from jar
+    into "C:\\Toffeleiwesen\\MinecraftServer\\_StagingServer\\plugins/"
+}
+jar.finalizedBy copyJarToGenerated
+
+jar.from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+
+dependencies {
+    compileOnly('org.geysermc.geyser:api:2.10.0-SNAPSHOT')
+    compileOnly("io.papermc.paper:paper-api:26.2.build.120-stable")
+    compileOnly 'io.netty:netty-all:4.2.15.Final'
+    compileOnly 'com.mojang:datafixerupper:8.0.18'
+    compileOnly 'org.apache.commons:commons-lang3:3.20.0'
+
+    compileOnly 'net.minecraft:paper:1.1.1'
+
+    implementation project(':Shared')
+
+    testImplementation platform('org.junit:junit-bom:5.10.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}

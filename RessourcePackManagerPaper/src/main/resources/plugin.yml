@@ -1,0 +1,11 @@
+name: RessourcePackManager
+version: "1.0"
+api-version: '1.21'
+depend: [ ]
+softdepend: [ Geyser-Spigot ]
+load: STARTUP
+main: Kartoffel.Licht.minecraft.ressourcepackmanager.Main
+#bootstrapper: Kartoffel.Licht.minecraft.ressourcepackmanager.Bootstrap
+authors:
+  - Kareem Athamneh
+description: Plugin to provide extended support to resources
