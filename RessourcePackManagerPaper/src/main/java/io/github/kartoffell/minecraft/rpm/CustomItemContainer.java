@@ -1,12 +1,12 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.minecraft.ressourcepackmanager.CustomItem.CUSTOM_ITEM_TYPE;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.ParseError;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.PackAccess;
+import io.github.kartoffell.minecraft.rpm.CustomItem.CUSTOM_ITEM_TYPE;
+import io.github.kartoffell.minecraft.rpm.PackLoader.ParseError;
+import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.datacomponent.item.ItemLore;
-import io.papermc.paper.datacomponent.item.PaperCustomModelData;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Material;
@@ -44,9 +44,7 @@ public class CustomItemContainer {
         io.papermc.paper.datacomponent.item.@Nullable CustomModelData d = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
         if (d == null) //Is custom item
             return false;
-        if (!(d instanceof PaperCustomModelData a))
-            return false;
-        List<String> s = a.strings();
+        List<String> s = d.strings();
         if (s.size() < 2)
             return false;
         String governor = s.get(1);
@@ -168,9 +166,7 @@ public class CustomItemContainer {
         io.papermc.paper.datacomponent.item.@Nullable CustomModelData d = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
         if (d == null) //Is custom item
             return null;
-        if (!(d instanceof PaperCustomModelData a))
-            return null;
-        List<String> s = a.strings();
+        List<String> s = d.strings();
         if (s.size() < 2)
             return null;
         String[] name = s.get(0).split("/", 2);
@@ -222,15 +218,15 @@ public class CustomItemContainer {
         this.parsedItems = parsedItems;
     }
 
-    /**
-     * -
-     *
-     * @param name      the name of the item (with namespace!).
-     * @param namespace the default namespace. This would be the replacement if the namespace in name is 'dev'
-     * @param disallow  the {@link CUSTOM_ITEM_TYPE} to disallow. It would throw an error in that case.
-     * @return the stack
-     * @throws error when not found.
-     */
+//    /**
+//     * -
+//     *
+//     * @param name      the name of the item (with namespace!).
+//     * @param namespace the default namespace. This would be the replacement if the namespace in name is 'dev'
+//     * @param disallow  the {@link CUSTOM_ITEM_TYPE} to disallow. It would throw an error in that case.
+//     * @return the stack
+//     * @throws error when not found.
+//     */
     @Deprecated
     public ItemStack getItemByNameReq(String name, String dnamespace, CUSTOM_ITEM_TYPE require, boolean dummy) {
         ItemStack result = null;
@@ -268,26 +264,26 @@ public class CustomItemContainer {
         return result;
     }
 
-    /**
-     * -
-     *
-     * @param name      the name of the item (with namespace!)
-     * @param namespace the default namespace. This would be the replacement if the namespace in name is 'dev'
-     * @return the stack
-     * @throws error when not found.
-     */
+//    /**
+//     * -
+//     *
+//     * @param name      the name of the item (with namespace!)
+//     * @param namespace the default namespace. This would be the replacement if the namespace in name is 'dev'
+//     * @return the stack
+//     * @throws error when not found.
+//     */
     public ItemStack getItemByName(String name, String dnamespace) {
         return getItemByNameReq(name, dnamespace, null, false);
     }
 
-    /**
-     * -
-     *
-     * @param name      the name of the item (with namespace!)
-     * @param namespace the default namespace. This would be the replacement if the namespace in name is 'dev'
-     * @return the stack
-     * @throws error when not found.
-     */
+//    /**
+//     * -
+//     *
+//     * @param name      the name of the item (with namespace!)
+//     * @param namespace the default namespace. This would be the replacement if the namespace in name is 'dev'
+//     * @return the stack
+//     * @throws error when not found.
+//     */
     public ItemStack getItemByNameDummy(String name, String dnamespace) {
         return getItemByNameReq(name, dnamespace, null, true);
     }

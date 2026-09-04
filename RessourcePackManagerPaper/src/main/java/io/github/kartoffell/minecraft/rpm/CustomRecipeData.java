@@ -1,4 +1,4 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import org.bukkit.Bukkit;
 import org.bukkit.EntityEffect;
@@ -7,6 +7,7 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.RecipeChoice.ExactChoice;
 import org.bukkit.inventory.meta.Damageable;
 
@@ -16,7 +17,7 @@ public record CustomRecipeData(Recipe recipe, NamespacedKey key, CustomRecipeIte
 
         public static final CustomRecipeItemProcessor EMPTY = (_, a, _, _, _) -> a;
 
-        public static CustomRecipeItemProcessor DAMAGE(int amount, ExactChoice ci) {
+        public static CustomRecipeItemProcessor DAMAGE(int amount, RecipeChoice ci) {
             java.util.Random r = new java.util.Random();
             return (orig, itm, _, p, _) -> {
                 if (!ci.test(orig))
@@ -47,7 +48,7 @@ public record CustomRecipeData(Recipe recipe, NamespacedKey key, CustomRecipeIte
             };
         }
 
-        public static CustomRecipeItemProcessor KEEP(ExactChoice ci) {
+        public static CustomRecipeItemProcessor KEEP(RecipeChoice ci) {
             return (orig, itm, _, _, _) -> {
                 if (!ci.test(orig))
                     return itm;

@@ -1,4 +1,4 @@
-package Kartoffel.Licht.ressourcepackmanager.PackAccess;
+package io.github.kartoffell.minecraft.rpm.packaccess;
 
 import com.google.common.io.Files;
 

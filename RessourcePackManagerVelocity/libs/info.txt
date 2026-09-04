@@ -1,3 +1,2 @@
-To build the paper version of the manager, the raw paper server is required.
-For this, download a paper server and run it (this includes accepting minecrafts EULA). Then inside the 'version' directory grab
-the .jar file (eg. "paper-26.2.jar"), rename it to "paper.jar" and place it in this folder.
+To build the velocity version of the manager, the raw velocity server is required.
+For this, download a velocity server, rename it to "velocity.jar" and place it in this folder.

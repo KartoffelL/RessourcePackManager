@@ -1,31 +1,26 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.bonemealable.DataPackWriter;
-import Kartoffel.Licht.bonemealable.DataPackWriter.Builder.JsonBuilder;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.NotAnPackException;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.ParseError;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.errorHandler;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.RessourcePackManagerApi.DiscoveryHandler;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.PackAccess;
+import io.github.kartoffell.minecraft.rpm.PackLoader.NotAnPackException;
+import io.github.kartoffell.minecraft.rpm.PackLoader.ParseError;
+import io.github.kartoffell.minecraft.rpm.PackLoader.errorHandler;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.io.Files;
 import com.google.gson.JsonSyntaxException;
+import io.github.kartoffell.minecraft.rpm.misc.DataPackWriter;
+import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandler.Sharable;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.util.ReferenceCountUtil;
-import io.papermc.paper.connection.PaperCommonConnection;
-import io.papermc.paper.connection.PaperPlayerConfigurationConnection;
-import io.papermc.paper.connection.PaperPlayerGameConnection;
-import io.papermc.paper.connection.PaperPlayerLoginConnection;
 import io.papermc.paper.connection.PlayerCommonConnection;
+import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerConnection;
+import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.datacomponent.DataComponentTypes;
-import io.papermc.paper.datacomponent.item.PaperCustomModelData;
-import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
 import io.papermc.paper.event.player.CartographyItemEvent;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
@@ -33,22 +28,16 @@ import io.papermc.paper.event.player.PlayerTradeEvent;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.resource.ResourcePackCallback;
 import net.kyori.adventure.resource.ResourcePackInfo;
-import net.kyori.adventure.resource.ResourcePackInfoLike;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextColor;
-import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
-import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
-import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
-import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerConnectionListener;
 import org.bukkit.*;
 import org.bukkit.block.Biome;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -73,6 +62,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NonNull;
 
 import java.io.*;
 import java.lang.System.Logger.Level;
@@ -253,7 +243,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public List<Identifier> identifierStream; //Used by the give command
     //Netty connection for pack hosting
     public ChannelInboundHandlerAdapter inbound_channelhandler_acceptor = new RessourcepackConnectionUtil((matchr) -> resource_packs.get(matchr));
-    public ChannelHandler inbound_channelhandler_block = new ChannelInboundHandlerAdapter_BLOCK();
+//    public ChannelHandler inbound_channelhandler_block = new ChannelInboundHandlerAdapter_BLOCK();
     public List<Map.Entry<String, Long>> loadTimings = new ArrayList<>();
     public String PROPERTY_LOADED = "mc_rpm_loaded";
     public Sites sites;
@@ -396,6 +386,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         //Installing netty handlers
         if (HOSTRESOURCEPACKS) {
             try {
+
                 var d = MinecraftServer.getServer().getConnection();
                 var f = ServerConnectionListener.class.getDeclaredField("channels");
                 f.setAccessible(true);
@@ -405,7 +396,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     if (a.channel().localAddress() instanceof InetSocketAddress add)
                         if (add.getPort() == Bukkit.getPort())
                             if (serverChannel != null)
-                                throw new IllegalStateException(String.format("Multiple channels running on local port % sfound! Please report!", Bukkit.getPort()));
+                                throw new IllegalStateException(String.format("Multiple channels running on local port %s found! Please report!", Bukkit.getPort()));
                             else
                                 serverChannel = a.channel();
                 if (serverChannel == null) {
@@ -600,18 +591,18 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                         recps.add(keys[i].key());
                 }
                 String nbt = NBTString2JsonFormatter.format(b.getNbtString());
-                DATAPACK_WRITER.namespace(b.getPack().getNamespace()).lootable("item/" + b.getName().value(), JsonBuilder.create()
+                DATAPACK_WRITER.namespace(b.getPack().getNamespace()).lootable("item/" + b.getName().value(), DataPackWriter.Builder.JsonBuilder.create()
                         .with("type", "chest")
-                        .withArrayJ("pools", JsonBuilder.create()
+                        .withArrayJ("pools", DataPackWriter.Builder.JsonBuilder.create()
                                 .with("rolls", 1)
-                                .withArrayJ("entries", JsonBuilder.create()
+                                .withArrayJ("entries", DataPackWriter.Builder.JsonBuilder.create()
                                         .with("type", "item")
                                         .with("name", b.getMat().key().toString())
                                         .withArrayJ("functions",
-                                                JsonBuilder.create()
+                                                DataPackWriter.Builder.JsonBuilder.create()
                                                         .with("function", "set_components")
-                                                        .with("components", JsonBuilder.create(nbt)
-                                                                .with("custom_model_data", JsonBuilder.create()
+                                                        .with("components", DataPackWriter.Builder.JsonBuilder.create(nbt)
+                                                                .with("custom_model_data", DataPackWriter.Builder.JsonBuilder.create()
                                                                         .withArrayN("floats", b.getIndex())
                                                                         .withArrayS("strings", b.getDataName(), CustomItemContainer.defaultGovenor)
                                                                 )
@@ -746,51 +737,53 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             return item;
         io.papermc.paper.datacomponent.item.@Nullable CustomModelData d = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
         if (d != null) { //Is custom item
-            if (d instanceof PaperCustomModelData) {
-                PaperCustomModelData a = (PaperCustomModelData) d;
-                List<String> s = a.strings();
-                if (s != null) {
-                    int size = s.size();
-                    boolean needsReset = size == 3;
-                    if (s.size() >= 2) {
-                        String[] name = s.get(0).split("/", 2);
-                        String governor = s.get(1);
-                        if (governor.equals(CustomItemContainer.defaultGovenor)) { //Its a custom item!################################
-                            CustomItem i = item_container.getCustomItemByNameOrNull(new NamespacedKey(name[0], name[1]));
-                            boolean isblocker = item_container.isBlocker(item);
-                            if (i != null) {
-                                if (needsReset)
-                                    return i.getItem().add(item.getAmount() - 1); //Resets item
+            List<String> s = d.strings();
+            if (s != null) {
+                int size = s.size();
+                boolean needsReset = size == 3;
+                if (s.size() >= 2) {
+                    String[] name = s.get(0).split("/", 2);
+                    String governor = s.get(1);
+                    if (governor.equals(CustomItemContainer.defaultGovenor)) { //Its a custom item!################################
+                        CustomItem i = item_container.getCustomItemByNameOrNull(new NamespacedKey(name[0], name[1]));
+                        boolean isblocker = item_container.isBlocker(item);
+                        if (i != null) {
+                            if (needsReset)
+                                return i.getItem().add(item.getAmount() - 1); //Resets item
 //								if(i.getCIType() != CUSTOM_ITEM_TYPE.MUTABLE || isblocker) //Only MUTABLE objects should never be updated.
-                                if (!item_container.isItemUptoDate(item)) { //Update
-                                    ItemStack nw = i.getItem(); //Item should have new update fixer
-//										if(i.getCIType() == CUSTOM_ITEM_TYPE.PRODUCT) { //Products may be updated, but they should keep important info, like custom names and damage
-                                    var mt = nw.getItemMeta();
-                                    var mto = item.getItemMeta();
-                                    if (mt instanceof org.bukkit.inventory.meta.Damageable && mto instanceof org.bukkit.inventory.meta.Damageable) {
-                                        var mtd = (org.bukkit.inventory.meta.Damageable) mt;
-                                        var mtod = (org.bukkit.inventory.meta.Damageable) mto;
-                                        if (mtod.hasDamageValue())
-                                            mtd.setDamage(Math.min(mtod.getDamage(), mtd.hasMaxDamage() ? mtd.getMaxDamage() : Integer.MAX_VALUE));
-                                    }
-                                    nw.setItemMeta(mt);
-                                    if (item.hasData(DataComponentTypes.CUSTOM_NAME))//keep name
-                                        nw.setData(DataComponentTypes.CUSTOM_NAME, item.getData(DataComponentTypes.CUSTOM_NAME));
-                                    if (item.hasData(DataComponentTypes.ENCHANTMENTS)) //keep enchantments
-                                        nw.setData(DataComponentTypes.ENCHANTMENTS, item.getData(DataComponentTypes.ENCHANTMENTS));
+                            if (!item_container.isItemUptoDate(item)) { //Update
+                                ItemStack nw = fixItem_getItemStack(item, i);
+                                if (item.hasData(DataComponentTypes.CUSTOM_NAME))//keep name
+                                    nw.setData(DataComponentTypes.CUSTOM_NAME, item.getData(DataComponentTypes.CUSTOM_NAME));
+                                if (item.hasData(DataComponentTypes.ENCHANTMENTS)) //keep enchantments
+                                    nw.setData(DataComponentTypes.ENCHANTMENTS, item.getData(DataComponentTypes.ENCHANTMENTS));
 //										}//#####
-                                    nw.setAmount(item.getAmount());
-                                    return nw;
-                                }
-                            } else { //When item not found, block
-                                return isblocker ? item : item_container.generateBlocked(item, String.format(Messages.INGAME_INVALID_ITEM, a.strings()));
+                                nw.setAmount(item.getAmount());
+                                return nw;
                             }
-                        }//################################################################################################################################
-                    }
+                        } else { //When item not found, block
+                            return isblocker ? item : item_container.generateBlocked(item, String.format(Messages.INGAME_INVALID_ITEM, d.strings()));
+                        }
+                    }//################################################################################################################################
                 }
             }
         }
         return item;
+    }
+
+    private static @NonNull ItemStack fixItem_getItemStack(ItemStack item, CustomItem i) {
+        ItemStack nw = i.getItem(); //Item should have new update fixer
+//										if(i.getCIType() == CUSTOM_ITEM_TYPE.PRODUCT) { //Products may be updated, but they should keep important info, like custom names and damage
+        var mt = nw.getItemMeta();
+        var mto = item.getItemMeta();
+        if (mt instanceof org.bukkit.inventory.meta.Damageable && mto instanceof org.bukkit.inventory.meta.Damageable) {
+            var mtd = (org.bukkit.inventory.meta.Damageable) mt;
+            var mtod = (org.bukkit.inventory.meta.Damageable) mto;
+            if (mtod.hasDamageValue())
+                mtd.setDamage(Math.min(mtod.getDamage(), mtd.hasMaxDamage() ? mtd.getMaxDamage() : Integer.MAX_VALUE));
+        }
+        nw.setItemMeta(mt);
+        return nw;
     }
 
     public String getHost(PlayerConnection player) {
@@ -889,7 +882,8 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         block_container = new CustomBlockContainer();
         armor_container = new CustomArmorContainer();
         File cache = new File(getDataFolder().getAbsolutePath() + "/cache");
-        cache.mkdirs();
+        if(!cache.mkdirs())
+            throw new IllegalStateException(String.format("Failed to create dirs %s!", cache.getAbsolutePath()));
         String uuida = UUID.randomUUID().toString();
         File rpackJava = new File(cache.getAbsolutePath() + "/serverAssets.zip");
         File rpackBedrock = new File(cache.getAbsolutePath() + "/serverAssets.mcpack");
@@ -907,30 +901,17 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             throw e;
         }
         File rsrc = new File("resourcepacks");
-        rsrc.mkdirs();
+        if(!rsrc.mkdirs())
+            throw new IllegalStateException(String.format("Failed to create dirs %s!", rsrc.getAbsolutePath()));
         sites = new Sites();
         sites.generateSites(item_container, sound_container, block_container);
         loadTimings.add(Map.entry("site generation", System.nanoTime()));
         //		sound_container.generateSites(); //TODO
         //##################################################################
-        File[] javaRes = rsrc.listFiles(new FilenameFilter() {
-
-            @Override
-            public boolean accept(File dir, String name) {
-                if (!name.endsWith(".zip"))
-                    return false;
-                return true;
-            }
-        });
-        File[] bedrockRes = rsrc.listFiles(new FilenameFilter() {
-
-            @Override
-            public boolean accept(File dir, String name) {
-                if (!name.endsWith(".mcpack"))
-                    return false;
-                return true;
-            }
-        });
+        File[] javaRes = rsrc.listFiles((dir, name) -> name.endsWith(".zip"));
+        File[] bedrockRes = rsrc.listFiles((dir, name) -> name.endsWith(".mcpack"));
+        assert javaRes != null;
+        assert bedrockRes != null;
         if (DO_PACK_VALIDATION) {
             javaRes = Stream.of(javaRes).filter((f) -> { //Disable pack validation
                 boolean hasInfo = false;
@@ -991,8 +972,12 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 }).toArray(File[]::new);
             }
         }
+        if(javaRes.length + 1 > Byte.MAX_VALUE)
+            throw new IllegalStateException("Too many java resourcepacks! Got " + (javaRes.length + 1) + " (Max is 127)");
         java_infos = new RessourcepackInfoWrap[javaRes.length + 1];
         java_packs = javaRes;
+        if(bedrockRes.length + 1 > Byte.MAX_VALUE)
+            throw new IllegalStateException("Too many bedrock resourcepacks! Got " + (bedrockRes.length + 1) + " (Max is 127)");
         bedrock_infos = new RessourcepackInfoWrap[bedrockRes.length + 1];
         java_packs = bedrockRes;
         int i = 0;
@@ -1235,14 +1220,15 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     }
     
     public void sendRessourcePacks(PlayerCommonConnection connection, ResourcePackInfo[] infos) {
+        //TODO
     	switch (connection) {
-    	case PaperPlayerConfigurationConnection con: {
+    	case PlayerConfigurationConnection con: { //Preferred time, will sent packs in configuration phase
     		final var future = new CompletableFuture<String>().whenComplete((string, _)->{
     			if(string != null)
-    				con.disconnect(Component.text(string));
+    				con.disconnect(Component.text(string).color(NamedTextColor.RED).append(Component.text("(GameConnection)")));
     		});
     		log.warning("DEBUG: " + con.getProfile().getName() + " send packs using configuration connection");
-			con.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
+			con.getAudience().sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
 		    		  .callback(getCallback(future))
 		    		  .replace(false)
 		    		  .required(true)
@@ -1250,10 +1236,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 		    		  .build());
 		      break;
 		}
-    	case PaperPlayerGameConnection con: {
+    	case PlayerGameConnection con: { //Fallback, sends packs in game
     		final var future = new CompletableFuture<String>().whenComplete((string, _)->{
     			if(string != null)
-    				con.disconnect(Component.text(string));
+    				con.disconnect(Component.text(string).color(NamedTextColor.RED).append(Component.text("(GameConnection)")));
     		});
     		log.warning("DEBUG: " + con.getPlayer().getName() + " send packs using game connection");
     		con.getPlayer().sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
@@ -1311,23 +1297,23 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     	};
     }
 
-    public void setBlockEnable(Player p, final boolean enable) {
-        var cp = ((CraftPlayer) p);
-        var con = cp.getHandle().connection.connection.channel;
-        var pipeline = con.pipeline();
-        var fc = pipeline.firstContext();
-        if (fc == null)
-            return;
-        fc.executor().execute(() -> {
-            if (enable) {
-                if (pipeline.get("input_blocker") == null)
-                    pipeline.addBefore("packet_handler", "input_blocker", inbound_channelhandler_block);
-            } else {
-                if (pipeline.get("input_blocker") != null)
-                    pipeline.remove(inbound_channelhandler_block);
-            }
-        });
-    }
+//    public void setBlockEnable(Player p, final boolean enable) {
+//        var cp = ((CraftPlayer) p);
+//        var con = cp.getHandle().connection.connection.channel;
+//        var pipeline = con.pipeline();
+//        var fc = pipeline.firstContext();
+//        if (fc == null)
+//            return;
+//        fc.executor().execute(() -> {
+//            if (enable) {
+//                if (pipeline.get("input_blocker") == null)
+//                    pipeline.addBefore("packet_handler", "input_blocker", inbound_channelhandler_block);
+//            } else {
+//                if (pipeline.get("input_blocker") != null)
+//                    pipeline.remove(inbound_channelhandler_block);
+//            }
+//        });
+//    }
 
 //    public boolean unlimboPlayer(PlayerCommonConnection pl, tempPlayerDat dat, boolean isquit) {
 ////        var dtc = pl.getPersistentDataContainer();
@@ -1363,20 +1349,25 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //        pl.playerListName(pl.name().color(TextColor.color(1 - brightness, brightness, 0.5f)));
 //    }
 
-    public void updateVelocityResourcepacks(PlayerCommonConnection p, boolean includeMapping) { //Sends an information message to the (maybe not present) velocity proxy, telling what player will need to access what packs
+    //Sends an information message to the (maybe not present) velocity proxy, telling what player will need to access what packs
+    //The sent byte array will have following format:
+    //[byte java_resourcepacks_count]+[java_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
+    //+[byte bedrock_resourcepacks_count]+[bedrock_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
+    //(if includeMapping=true)+[bedrock_packs_MAP]
+    public void updateVelocityResourcepacks(PlayerCommonConnection p, boolean includeMapping) {
         var a = RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE * (java_infos.length + bedrock_infos.length);
         byte[] res = new byte[2 + a + (includeMapping ? bedrock_packs_MAP.length : 0)];
         int cntr = 0;
         res[0] = (byte) (java_infos.length);
         cntr++;
-        for (int i = 0; i < java_infos.length; i++) {
-            System.arraycopy(java_infos[i].getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+        for (RessourcepackInfoWrap javaInfo : java_infos) {
+            System.arraycopy(javaInfo.getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
             cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
         }
         res[cntr] = (byte) (bedrock_infos.length);
         cntr++;
-        for (int i = 0; i < bedrock_infos.length; i++) {
-            System.arraycopy(bedrock_infos[i].getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+        for (RessourcepackInfoWrap bedrockInfo : bedrock_infos) {
+            System.arraycopy(bedrockInfo.getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
             cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
         }
         if (includeMapping)
@@ -1562,8 +1553,16 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     }
 
     //ITEM FIXING##########################################
+
+    //Those two are, as for now, all subclasses of InventoryInteractEvent
     @EventHandler(ignoreCancelled = true)
     public void onInventoryClickEvent(InventoryClickEvent event) {
+        if (!isManagerEnabled())
+            return;
+        sites.handleClick(event);
+    }
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryDragEvent(InventoryDragEvent event) {
         if (!isManagerEnabled())
             return;
         sites.handleClick(event);
@@ -1634,7 +1633,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public void onPlayerConnectionInitialConfigureEvent(PlayerConnectionInitialConfigureEvent event) {
         if (!isManagerEnabled())
             return;
-        final var connection = ((PaperPlayerConfigurationConnection)event.getConnection());
+        final var connection = event.getConnection();
         sendRessourcePacksToPlayer(connection, null);
     }
 
@@ -1709,23 +1708,23 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //    }
 
     @Sharable
-    public static class ChannelInboundHandlerAdapter_BLOCK extends ChannelInboundHandlerAdapter {
-        @Override
-        public void channelRead(io.netty.channel.ChannelHandlerContext ctx, Object msg) throws Exception {
-            switch (msg) {
-                case ServerboundResourcePackPacket _:
-                case ServerboundClientTickEndPacket _:
-                case ServerboundKeepAlivePacket _:
-                    super.channelRead(ctx, msg);
-                    return;
-                default:
-                    break;
-            }
-            ReferenceCountUtil.release(msg);
-        }
-
-        ;
-    }
+//    public static class ChannelInboundHandlerAdapter_BLOCK extends ChannelInboundHandlerAdapter {
+//        @Override
+//        public void channelRead(io.netty.channel.ChannelHandlerContext ctx, Object msg) throws Exception {
+//            switch (msg) {
+//                case ServerboundResourcePackPacket _:
+//                case ServerboundClientTickEndPacket _:
+//                case ServerboundKeepAlivePacket _:
+//                    super.channelRead(ctx, msg);
+//                    return;
+//                default:
+//                    break;
+//            }
+//            ReferenceCountUtil.release(msg);
+//        }
+//
+//        ;
+//    }
 
     public static class Messages {
     	//TODO remove system messages (eg. UNREGISTERED_NETTY_HANDLER)

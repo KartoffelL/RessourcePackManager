@@ -1,9 +1,8 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.ParseError.RequiredItemMissingParseError;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.FolderPackAccess;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.PackAccess;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.ZipPackAccess;
+import io.github.kartoffell.minecraft.rpm.packaccess.FolderPackAccess;
+import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
+import io.github.kartoffell.minecraft.rpm.packaccess.ZipPackAccess;
 import com.google.common.io.Files;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -285,7 +284,7 @@ public class PackLoader {
                     log.warning("[" + name + "] (" + index[0] + ";" + index0 + "/" + max + ") " + d.message + (d.exception != null ? (" (" + d.exception.getClass().getSimpleName()/*+(d.exception.getMessage()==d.message ? "": ": "+d.exception.getLocalizedMessage())*/ + ")") : "(No Exception)"));
                     index[0]++;
                     index0++;
-                    if (d.exception instanceof RequiredItemMissingParseError)
+                    if (d.exception instanceof ParseError.RequiredItemMissingParseError)
                         hasDterr[0] = true;
                 }
             });
@@ -297,7 +296,7 @@ public class PackLoader {
                     int index0 = 0;
                     int max = b.size();
                     for (var d : b) {
-                        if (d.exception instanceof RequiredItemMissingParseError)
+                        if (d.exception instanceof ParseError.RequiredItemMissingParseError)
                             continue;
                         log.warning("[" + name + "] (" + index[0] + ";" + index0 + "/" + max + ") " + d.message + (d.exception != null ? (" (" + d.exception.getClass().getSimpleName()/*+(d.exception.getMessage()==d.message ? "": ": "+d.exception.getLocalizedMessage())*/ + ")") : "(No Exception)"));
                         index[0]++;

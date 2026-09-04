@@ -1,9 +1,6 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.minecraft.ressourcepackmanager.CustomItemEffect.EventLocation;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.CustomItemEffect.EventType;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.ParseError;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.PackAccess;
+import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import it.unimi.dsi.fastutil.floats.FloatConsumer;
@@ -118,7 +115,7 @@ public class CustomItemEffectParser {
         };
     }
 
-    public static CustomItemEffect parse(String input, PackAccess acc, CustomItem item) throws ParseError {
+    public static CustomItemEffect parse(String input, PackAccess acc, CustomItem item) throws PackLoader.ParseError {
         try (Scanner sc = new Scanner(input)) {
             CustomItemEffect e = new CustomItemEffect();
             HashMap<Integer, program> thing = new HashMap<>();
@@ -141,10 +138,10 @@ public class CustomItemEffectParser {
                     });
             });
             return e;
-        } catch (ParseError e) {
+        } catch (PackLoader.ParseError e) {
             throw e;
         } catch (Exception e) {
-            throw new ParseError("Compiler has thrown exception: " + e.getMessage(), acc, e);
+            throw new PackLoader.ParseError("Compiler has thrown exception: " + e.getMessage(), acc, e);
         }
     }
 
@@ -235,7 +232,7 @@ public class CustomItemEffectParser {
     }
 
     @SuppressWarnings("unchecked")
-    static void parseEvent3(String line, Scanner sc, int[] d, EventType et, EventLocation el, program program) throws Exception, D {
+    static void parseEvent3(String line, Scanner sc, int[] d, CustomItemEffect.EventType et, CustomItemEffect.EventLocation el, program program) throws Exception, D {
 //		System.out.println("Command: " + line + " with " + et + " da " + el);
         String[] s = line.split(":", 2);
         if (s.length == 1)
@@ -272,10 +269,10 @@ public class CustomItemEffectParser {
         program.consumer.add(Rconsumer);
     }
 
-    static void parseEvent2(String line, Scanner sc, int[] d, EventType et, HashMap<Integer, program> thing) throws Exception, D {
+    static void parseEvent2(String line, Scanner sc, int[] d, CustomItemEffect.EventType et, HashMap<Integer, program> thing) throws Exception, D {
 //		System.out.println("Entering 2 " + line);
         final int LEVEL = 2;
-        EventLocation el = EventLocation.valueOf(line.trim().toUpperCase());
+        CustomItemEffect.EventLocation el = CustomItemEffect.EventLocation.valueOf(line.trim().toUpperCase());
         int key = CustomItemEffect.getkey(et, el);
         if (thing.containsKey(key))
             throw new Exception("Handler " + et + " " + el + " already defined!");
@@ -301,7 +298,7 @@ public class CustomItemEffectParser {
     static void parseEvent(String line, Scanner sc, int[] d, HashMap<Integer, program> thing) throws Exception, D {
 //		System.out.println("Entering 1 " + line);
         final int LEVEL = 1;
-        var et = EventType.valueOf(line.trim().toUpperCase());
+        var et = CustomItemEffect.EventType.valueOf(line.trim().toUpperCase());
         String l = null;
         while (true)
             try {
@@ -412,7 +409,7 @@ public class CustomItemEffectParser {
     }
 
     public static interface cmd {
-        public BiFunction<? extends Event, programState, Object> apply(Class<? extends Event> et, EventLocation el, String msg);
+        public BiFunction<? extends Event, programState, Object> apply(Class<? extends Event> et, CustomItemEffect.EventLocation el, String msg);
     }
 
     private static class D extends Exception {

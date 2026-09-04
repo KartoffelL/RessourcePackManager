@@ -1,4 +1,4 @@
-package Kartoffel.Licht.bonemealable;
+package io.github.kartoffell.minecraft.rpm.misc;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;

@@ -1,6 +1,5 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.minecraft.ressourcepackmanager.Main.Messages;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -60,13 +59,13 @@ public class PluginCommands {
                         .executes((ctx) -> {
                             if (ctx.getSource().getSender() instanceof Player p) {
                                 if (Main.that.sites.getSites().isEmpty()) {
-                                    p.sendMessage(Component.text(Messages.COMMAND_NO_ITEMS).color(NamedTextColor.RED));
+                                    p.sendMessage(Component.text(Main.Messages.COMMAND_NO_ITEMS).color(NamedTextColor.RED));
                                     return 0;
                                 }
                                 Main.that.updateInventoryShow(p, null, Main.that.sites.getSites().get(0));
                                 return 0;
                             }
-                            ctx.getSource().getSender().sendMessage(Component.text(Messages.COMMAND_PLAYERS_ONLY).color(NamedTextColor.RED));
+                            ctx.getSource().getSender().sendMessage(Component.text(Main.Messages.COMMAND_PLAYERS_ONLY).color(NamedTextColor.RED));
                             return 0;
                         })
                 )
@@ -102,7 +101,7 @@ public class PluginCommands {
                     try {
                         main.reload();
                     } catch (IOException e) {
-                        a.getSource().getSender().sendMessage(Component.text(String.format(Messages.COMMAND_FAILED_RELOAD, e.getMessage())));
+                        a.getSource().getSender().sendMessage(Component.text(String.format(Main.Messages.COMMAND_FAILED_RELOAD, e.getMessage())));
                         e.printStackTrace();
                     }
                     Bukkit.reloadData();

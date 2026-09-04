@@ -1,1 +1,3 @@
 rootProject.name = 'RessourcePackManager'
+include 'RessourcePackManagerPaper', 'RessourcePackManagerVelocity'
+include 'Shared'

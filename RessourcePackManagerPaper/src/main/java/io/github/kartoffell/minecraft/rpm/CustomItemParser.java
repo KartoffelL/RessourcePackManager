@@ -1,4 +1,4 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 
 import com.mojang.brigadier.StringReader;
@@ -128,8 +128,8 @@ public class CustomItemParser {
 //
 //        DataComponentMap patched =
 //                PatchedDataComponentMap.fromPatch(base, components);
-//        
-//	
+//
+//
 //        //TODO seems to cause IllegalAccessError due to private method
 //        ItemStack.validateComponents(patched)
 //                .getOrThrow(error -> CustomItemParser.ERROR_MALFORMED_ITEM.createWithContext(reader, error));
@@ -263,9 +263,9 @@ public class CustomItemParser {
 
         final CustomItemParser this$0;
         private final StringReader reader;
-        private final CustomItemParser.Visitor visitor;
+        private final Visitor visitor;
 
-        State(CustomItemParser parser, StringReader reader, CustomItemParser.Visitor visitor) {
+        State(CustomItemParser parser, StringReader reader, Visitor visitor) {
             this.this$0 = parser;
             this.reader = reader;
             this.visitor = visitor;

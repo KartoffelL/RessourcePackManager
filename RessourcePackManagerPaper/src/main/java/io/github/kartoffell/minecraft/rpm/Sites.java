@@ -1,14 +1,16 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.sound.Sound.Source;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minecraft.network.chat.ClickEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryInteractEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
@@ -114,32 +116,34 @@ public class Sites {
         }
     }
 
-    public void handleClick(InventoryClickEvent event) {
-        if (match(event.getClickedInventory()) != null) { //Copy item or flip to next page
-            event.setResult(org.bukkit.event.Event.Result.DENY);
-            if (event.getCurrentItem() != null) {
-                if (event.getCurrentItem().getItemMeta().hasCustomModelDataComponent()) {
-                    var flags = event.getCurrentItem().getItemMeta().getCustomModelDataComponent().getFloats();
-                    var strs = event.getCurrentItem().getItemMeta().getCustomModelDataComponent().getStrings();
-                    if (flags.size() > 0)
-                        if (flags.get(0) == -53) {
-                            Main.that.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) - 1));
-                            return;
-                        } else if (flags.get(0) == -54) {
-                            Main.that.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) + 1));
-                            return;
-                        } else if (flags.get(0) == -55) return; //Do nothing
-                        else if (flags.get(0) == -58) { //Play sound
-                            String sound = strs.get(0);
-                            var s = Sound.sound(Key.key(sound), Source.MASTER, 1, 1);
-                            if (event.isRightClick())
-                                event.getWhoClicked().stopSound(s);
-                            else
-                                event.getWhoClicked().playSound(s);
-                        } else
-                            event.getWhoClicked().getInventory().addItem(event.getCurrentItem());
-                } else
-                    event.getWhoClicked().getInventory().addItem(event.getCurrentItem());
+    public void handleClick(InventoryInteractEvent eventA) {
+        if (match(eventA.getInventory()) != null) { //Copy item or flip to next page
+            eventA.setResult(org.bukkit.event.Event.Result.DENY);
+            if(eventA instanceof InventoryClickEvent event) {
+                if (event.getCurrentItem() != null) {
+                    if (event.getCurrentItem().getItemMeta().hasCustomModelDataComponent()) {
+                        var flags = event.getCurrentItem().getItemMeta().getCustomModelDataComponent().getFloats();
+                        var strs = event.getCurrentItem().getItemMeta().getCustomModelDataComponent().getStrings();
+                        if (flags.size() > 0)
+                            if (flags.get(0) == -53) {
+                                Main.that.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) - 1));
+                                return;
+                            } else if (flags.get(0) == -54) {
+                                Main.that.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) + 1));
+                                return;
+                            } else if (flags.get(0) == -55) return; //Do nothing
+                            else if (flags.get(0) == -58) { //Play sound
+                                String sound = strs.get(0);
+                                var s = Sound.sound(Key.key(sound), Source.MASTER, 1, 1);
+                                if (event.isRightClick())
+                                    event.getWhoClicked().stopSound(s);
+                                else
+                                    event.getWhoClicked().playSound(s);
+                            } else
+                                event.getWhoClicked().getInventory().addItem(event.getCurrentItem());
+                    } else
+                        event.getWhoClicked().getInventory().addItem(event.getCurrentItem());
+                }
             }
         }
     }

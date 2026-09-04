@@ -1,1 +1,1 @@
-{"id":"ressourcepackmanagervelocity","name":"RessourcePackManager Velocity ","version":"1.0","dependencies":[],"main":"Kartoffel.Licht.minecraft.ressourcepackmanager.Main"}
+{"id":"ressourcepackmanagervelocity","name":"RessourcePackManager Velocity ","version":"1.0","dependencies":[],"main":"io.github.kartoffell.minecraft.rpm.Main"}

@@ -1,4 +1,4 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.api.pack.PackCodec;
@@ -37,18 +37,21 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
 
 
 	/**
-	 * Reconnects the bedrock Player.
+	 * Reconnects the bedrock Player. Does nothing if the player is not a bedrock player.
 	 * @param p the player
 	 */
 	public static void reconnectBedrockPlayer(Player p) {
 		if(!check())
 			return;
 		var con = GeyserApi.api().connectionByUuid(p.getUniqueId());
+		if(con == null)
+			return;
 		con.transfer(con.joinAddress(), con.joinPort());
 	}
 
 	/**
 	 * Sets the resourcepacks to be downloaded by the specific bedrock player, and reconnects that player to apply the new packs.
+	 * Does nothing if the player is not a bedrock player.
 	 * @param p the bedrock player
 	 * @param PORT the por
 	 * @param other the pack names

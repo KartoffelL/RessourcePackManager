@@ -1,26 +1,23 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.minecraft.ressourcepackmanager.CustomItemContainer.NBTProcessor;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.CustomRecipeData.CustomRecipeItemProcessor;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.ParseError;
-import Kartoffel.Licht.minecraft.ressourcepackmanager.PackLoader.ParseError.RequiredItemMissingParseError;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.PackAccess;
+import io.github.kartoffell.minecraft.rpm.CustomItemContainer.NBTProcessor;
+import io.github.kartoffell.minecraft.rpm.CustomRecipeData.CustomRecipeItemProcessor;
+import io.github.kartoffell.minecraft.rpm.PackLoader.ParseError;
+import io.github.kartoffell.minecraft.rpm.PackLoader.ParseError.RequiredItemMissingParseError;
+import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import com.google.gson.*;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
-import io.papermc.paper.datacomponent.item.PaperCustomModelData;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
-import net.minecraft.world.item.component.CustomModelData;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.craftbukkit.inventory.CraftItemStack;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.Registry;
+import org.bukkit.entity.Item;
+import org.bukkit.inventory.*;
 import org.bukkit.inventory.RecipeChoice.ExactChoice;
-import org.bukkit.inventory.ShapedRecipe;
-import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
@@ -201,7 +198,8 @@ public class CustomItem {
     }
 
     void applyModel(int index) {
-        item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, new PaperCustomModelData(new CustomModelData(List.of((float) index), List.of(), List.of(getDataName(), CustomItemContainer.defaultGovenor), List.of())));
+        item.setData(DataComponentTypes.CUSTOM_MODEL_DATA,
+                CustomModelData.customModelData().addFloat((float) index).addStrings(List.of(getDataName(), CustomItemContainer.defaultGovenor)));
         item.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("minecraft", getDataName()));
         this.index = index;
     }
@@ -260,7 +258,7 @@ public class CustomItem {
         checkInvalidity();
         if (item == null)
             throw new RequiredItemMissingParseError("Required Item Object '" + getDataName() + "' is corrupted!");
-        return CraftItemStack.asCraftCopy(item);
+        return item;
     }
 
     public Material getType() {
@@ -307,7 +305,8 @@ public class CustomItem {
         for (DataComponentType type : types)
             nw.unsetData(type);
         nw.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("minecraft", getDataName()));
-        nw.setData(DataComponentTypes.CUSTOM_MODEL_DATA, new PaperCustomModelData(new CustomModelData(List.of((float) index), List.of(), List.of(getDataName(), CustomItemContainer.defaultGovenor), List.of())));
+        nw.setData(DataComponentTypes.CUSTOM_MODEL_DATA,
+                CustomModelData.customModelData().addFloat((float) index).addStrings(List.of(getDataName(), CustomItemContainer.defaultGovenor)));
         return nw;
     }
 
@@ -320,8 +319,8 @@ public class CustomItem {
         } catch (IllegalArgumentException e) {
             throw new ParseError("Failed to parse Item nbt '" + name + "'!", this.pack, e);
         }
-        if (res == null)
-            throw new ParseError("Failed to parse Item nbt '" + name + "'!", this.pack, new NullPointerException());
+//        if (res == null)
+//            throw new ParseError("Failed to parse Item nbt '" + name + "'!", this.pack, new NullPointerException());
         this.item = res;
         itemNBTFile = null;
         container.applyUpdateFixer(item/*, type == CUSTOM_ITEM_TYPE.INGREDIENT*/); //fix bug where crafting with custom items does not work, since the update fixer is not set in recipes!
@@ -346,7 +345,7 @@ public class CustomItem {
                 ItemStack resultS = container.getItemByName(result, this.name.namespace());
                 resultS.setAmount(resultCount);
                 JsonArray items = o.get("items").getAsJsonArray(); //String array
-                ExactChoice[] choices = new ExactChoice[items.size()];
+                RecipeChoice[] choices = new RecipeChoice[items.size()];
 //				CustomRecipeItemProcessor[] processors = new CustomRecipeItemProcessor[items.size()];
                 var processors = new ArrayList<>();
                 for (int l = 0; l < items.size(); l++) {//Recipes only contain exact choices
@@ -609,18 +608,40 @@ public class CustomItem {
 ////			throw new IllegalStateException("Property '"+name+"' (Boolean) not found!" + findSimilar(parent, name));
 //		if(!parent.get(name).isJsonPrimitive())
 
-    public ExactChoice parseItemChoice(JsonElement elm) {
+    public RecipeChoice parseItemChoice(JsonElement elm) {
+        //TODO there are multiple choises now. Implement more expressive recipes?
+        final ItemStack[] stck;
+        final CustomItem[] stckR;
         if (elm instanceof JsonArray ar) {
-            ItemStack[] stck = new ItemStack[ar.size()];
+            if(ar.isEmpty())
+                throw new IllegalStateException("Item array cannot be empty!");
+            stck = new ItemStack[ar.size()];
+            stckR = new CustomItem[ar.size()];
             for (int k = 0; k < ar.size(); k++) {
                 var str = ar.get(k).getAsString();
                 stck[k] = container.getItemByName(str, this.name.namespace());
+                stckR[k] = container.getCustomItem(stck[k]);
             }
-            return new ExactChoice(stck);
         } else {
             var str = elm.getAsString();
-            return new ExactChoice(container.getItemByName(str, this.name.namespace()));
+            stck = new ItemStack[1];
+            stckR = new CustomItem[1];
+            stck[0] = container.getItemByName(str, this.name.namespace());
+            stckR[0] = container.getCustomItem(stck[0]);
         }
+        return RecipeChoice.predicateChoice((itm)->{
+            final var c = container.getCustomItem(itm);
+            for(int i = 0; i < stck.length; i++){
+                final var co = stckR[i];
+                if((c == null) != (co == null))
+                    continue; //One is custom item while the other isin't
+                if(c==null) { //Both vanilla items
+                    return itm.getType() == stck[i].getType();
+                }
+                return c.getName().equals(co.getName());
+            }
+            return false;
+        }, stck[0]);
     }
 
     public void parseItemEffect() throws ParseError {

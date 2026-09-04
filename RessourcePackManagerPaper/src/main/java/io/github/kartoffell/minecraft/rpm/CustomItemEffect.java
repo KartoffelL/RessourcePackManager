@@ -1,9 +1,8 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.CustomModelData;
-import io.papermc.paper.datacomponent.item.PaperCustomModelData;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -198,19 +197,14 @@ public class CustomItemEffect implements Listener {
         CustomModelData d = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
         if (d == null)  //Is custom item
             return null;
-        if (!(d instanceof PaperCustomModelData pd))
-            return null;
-        List<String> s = pd.strings();
+        List<String> s = d.strings();
         if (s.size() < 2)
             return null;
         String[] name = s.get(0).split("/", 2);
         String governor = s.get(1);
         if (!governor.equals(CustomItemContainer.defaultGovenor))
             return null;
-        CustomItem i = container.getCustomItemByNameOrNull(new NamespacedKey(name[0], name[1]));
-        if (i == null)
-            return null;
-        return i;
+        return container.getCustomItemByNameOrNull(new NamespacedKey(name[0], name[1]));
     }
 
     public void registerThis(EventType et, EventLocation el, BiConsumer<Event, CustomItem> c) {

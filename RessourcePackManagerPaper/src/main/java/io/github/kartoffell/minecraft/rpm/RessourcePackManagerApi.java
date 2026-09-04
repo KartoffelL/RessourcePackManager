@@ -1,7 +1,8 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.bonemealable.DataPackWriter;
-import Kartoffel.Licht.ressourcepackmanager.PackAccess.PackAccess;
+
+import io.github.kartoffell.minecraft.rpm.misc.DataPackWriter;
+import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 
 import java.io.IOException;
 import java.util.HashMap;

@@ -1,4 +1,4 @@
-package Kartoffel.Licht.ressourcepackmanager.PackAccess;
+package io.github.kartoffell.minecraft.rpm.packaccess;
 
 import java.io.FilenameFilter;
 

@@ -1,4 +1,4 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -7,7 +7,6 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -53,6 +52,10 @@ public class Main extends Listener {
 		 */
 		public double DOWNLOAD_TIME_PER_KB = RessourcepackConnectionUtil.DOWNLOAD_TIME_PER_KB; //Additional download time per kb
 		/**
+		 * true to host resourcepacks using the netty server
+		 */
+		public boolean HOST_RESOURCEPACKS = true;
+		/**
 		 * Limits the values in the config.
 		 */
 		public void regenerate() {
@@ -65,7 +68,6 @@ public class Main extends Listener {
 	 */
 	public static class Messages {
 
-		public String CONFIG_LOAD_FAIL = "Failed to load config! %s";
 		public String DOWNLOADING_PACK = "Downloading '%s' (%s)!";
 		public String FAILED_INTERNAL_PACK_DOWNLOAD = "Failed to download and redirect the pack! %s";
 		public String PLUGIN_LOADED = "Loaded RessourcePackManager for Velocity!";
@@ -91,12 +93,21 @@ public class Main extends Listener {
 
 	public final Logger logger;
 
-	public Map<String, ByteBuffer> PACK_CACHE = new ConcurrentHashMap<>();
+	/**
+	 * A cache of all resourcepacks. This cache currently never gets cleared.
+	 */
+	public final Map<String, ByteBuffer> RESOURCEPACK_CACHE = new ConcurrentHashMap<>();
 
-	public Map<String, RegisteredServer> PACK_OWNERS = new HashMap<>();
+	/**
+	 * A Map of valid resourcepacks. When a player connects to a backend-server, it sends a list of randomly generated
+	 * pack names that shall be assigned to that backend.
+	 */
+	public final Map<String, RegisteredServer> PENDING_RESOURCEPACKS = new ConcurrentHashMap<>();
 
 	public final ProxyServer server;
-	
+	/**
+	 * A list of the server Channels of this Server.
+	 */
 	List<Channel> serverChannels = new ArrayList<>();
 	
 	@Inject
@@ -125,16 +136,13 @@ public class Main extends Listener {
 					Files.writeString(confPath, element.toString());
 				}
 			} catch(Exception e) {
-				logger.warn("Failed to load config.json. Will use default configuration instead. ");
-				e.printStackTrace();
+				logger.warn("Failed to load config.json. Will use default configuration instead. " + e.getMessage());
 			}
 			messages = new Messages();
 			try{
 				final JsonObject element;
 				if(Files.exists(messagesPath)) {
 					element = JsonParser.parseString(Files.readString(messagesPath)).getAsJsonObject();
-					if(element.has("CONFIG_LOAD_FAIL"))
-						messages.CONFIG_LOAD_FAIL = element.get("CONFIG_LOAD_FAIL").getAsString();
 					if(element.has("DOWNLOADING_PACK"))
 						messages.DOWNLOADING_PACK = element.get("DOWNLOADING_PACK").getAsString();
 					if(element.has("FAILED_INTERNAL_PACK_DOWNLOAD"))
@@ -144,19 +152,16 @@ public class Main extends Listener {
 				} else {
 					config.regenerate();
 					element = new JsonObject();
-					element.addProperty("CONFIG_LOAD_FAIL", messages.CONFIG_LOAD_FAIL);
 					element.addProperty("DOWNLOADING_PACK", messages.DOWNLOADING_PACK);
 					element.addProperty("FAILED_INTERNAL_PACK_DOWNLOAD", messages.FAILED_INTERNAL_PACK_DOWNLOAD);
 					element.addProperty("PLUGIN_LOADED", messages.PLUGIN_LOADED);
 					Files.writeString(messagesPath, element.toString());
 				}
 			} catch(Exception e) {
-				logger.warn("Failed to load messages.json. Will use default configuration instead.");
-				e.printStackTrace();
+				logger.warn("Failed to load messages.json. Will use default messages instead. " + e.getMessage());
 			}
 		} catch (IOException e) {
-			logger.warn(String.format(messages.CONFIG_LOAD_FAIL, e));
-			e.printStackTrace();
+			logger.warn("Failed to load config! " + e.getMessage());
 		}
 		{ //Update fields
 			RessourcepackConnectionUtil.BASE_DOWNLOAD_TIME = config.BASE_DOWNLOAD_TIME;
@@ -166,38 +171,42 @@ public class Main extends Listener {
 
 	@Subscribe
 	public void onListenerBoundEvent(ListenerBoundEvent event) {
-		var serv = (VelocityServer)server;
+		if(!config.HOST_RESOURCEPACKS)
+			return;
+		final var serv = (VelocityServer)server;
 		ConnectionManager cm = getField(serv, "cm");
 		Multimap<InetSocketAddress, Endpoint> endpoints = getField(cm, "endpoints");
-		endpoints.forEach((asd, b)->{ //Check for new channels!
+		//For every Channel we register an handler to catch http-requests.
+		//If PACK_OWNERS contains the given resourcepack, we check the cache and download the pack from the server if required.
+		endpoints.forEach((_, b)->{ //Check for new channels!
 			if(b.getType() == ListenerType.MINECRAFT) {
 				var c = b.getChannel();
 				if(!serverChannels.contains(c)) {
 					serverChannels.add(c);
 					var p = c.pipeline();
 					p.addFirst(RessourcepackConnectionUtil.HANDLER_NAME, new RessourcepackConnectionUtil((a)->{
-						var server = PACK_OWNERS.get(a);
+						var server = PENDING_RESOURCEPACKS.get(a);
 						if(server == null) {
 							return null;
 						}
-						synchronized (PACK_CACHE) { //Synchronize, since another thread might be already downloading that file
-							if(!PACK_CACHE.containsKey(a)) {
-								try {
-									var address = server.getServerInfo().getAddress();
-									var url = new URI(String.format("http://%s:%s/%s", address.getHostString(), address.getPort(), a)).toURL();
-									var connection = url.openConnection();
-									var stream = connection.getInputStream();
-									int length = Integer.parseInt(connection.getHeaderField(com.google.common.net.HttpHeaders.CONTENT_LENGTH));
-									logger.info(String.format(messages.DOWNLOADING_PACK, url.toString(), length));
-									var file = stream.readNBytes(length); //Read length bytes.
-									stream.close();
-									PACK_CACHE.put(a, ByteBuffer.wrap(file));
-								} catch (Exception e) {
-									logger.warn(String.format(messages.FAILED_INTERNAL_PACK_DOWNLOAD, e));
-								}
+						var address = server.getServerInfo().getAddress();
+						final var uri_string = String.format("http://%s:%s/%s", address.getHostString(), address.getPort(), a);
+						if(!RESOURCEPACK_CACHE.containsKey(a)) {	//Start virtual thread for download
+							try { //Download pack from backend server to proxy. We use an insecure connection.
+								var url = new URI(uri_string).toURL();
+								var connection = url.openConnection();
+								var stream = connection.getInputStream();
+								int length = Integer.parseInt(connection.getHeaderField(com.google.common.net.HttpHeaders.CONTENT_LENGTH));
+								logger.info(String.format(messages.DOWNLOADING_PACK, url, length));
+								var file = stream.readNBytes(length); //Read length bytes.
+								stream.close();
+								RESOURCEPACK_CACHE.put(a, ByteBuffer.wrap(file));
+								uri_string.notify();
+							} catch (Exception e) {
+								logger.warn(String.format(messages.FAILED_INTERNAL_PACK_DOWNLOAD, e));
 							}
-							return PACK_CACHE.get(a);
 						}
+						return RESOURCEPACK_CACHE.get(a);
 					}));
 					
 				}
@@ -205,56 +214,60 @@ public class Main extends Listener {
 		});
 	}
 
+
+	//Plugin messages are received from a backend to send resource pack names and geyser bedrock mappings.
+	//[byte java_resourcepacks_count]+[java_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
+	//+[byte bedrock_resourcepacks_count]+[bedrock_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
+	//(if includeMapping=true)+[bedrock_packs_MAP]
 	@Subscribe
 	public void onPluginMessageFromBackend(PluginMessageEvent event) {
 		if (!IDENTIFIER.equals(event.getIdentifier())) {
 			return;
 		}
-		event.setResult(PluginMessageEvent.ForwardResult.handled());
 		// only attempt parsing the data if the source is a backend server
 		if (!(event.getSource() instanceof ServerConnection connection)) {
 			return;
 		}
+		event.setResult(PluginMessageEvent.ForwardResult.handled());
 		var owner = connection.getServer();
-		System.out.println("Got plugin message! " + owner);
-		{ //Remove all old entries
+		{ //Remove all old entries of that server
 			List<String> toRemove = new ArrayList<>();
-			PACK_OWNERS.forEach((a, b)->{
+			PENDING_RESOURCEPACKS.forEach((a, b)->{
 				if(b == owner) {
 					toRemove.add(a);
 				}
 			});
 			for(var d : toRemove) {
-				PACK_OWNERS.remove(d);
+				PENDING_RESOURCEPACKS.remove(d);
 			}
 		}
+		//Decode data
 		var data = event.getData();
 		int cntr = 0;
 		int amount = Byte.toUnsignedInt(data[cntr]);
 		cntr++;
-		String[] packs = new String[amount];
+//		String[] java_resourcepacks = new String[amount];
 		for(int i = 0; i < amount; i++) { //Add new entries
 			var st = new String(data, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
-			PACK_OWNERS.put(st, owner);
-			packs[i] = st;
+			PENDING_RESOURCEPACKS.put(st, owner);
+//			java_resourcepacks[i] = st;
 			cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
 		}
 		amount = Byte.toUnsignedInt(data[cntr]);
 		cntr++;
-		String[] packsB = new String[amount];
+		String[] bedrock_resourcepacks = new String[amount];
 		for(int i = 0; i < amount; i++) { //Add new entries
 			var st = new String(data, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
-			PACK_OWNERS.put(st, owner);
-			packsB[i] = st;
+			PENDING_RESOURCEPACKS.put(st, owner);
+			bedrock_resourcepacks[i] = st;
 			cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
 		}
-		if(cntr != data.length) {
+		boolean includeMappings = cntr != data.length;
+		if(includeMappings) {
 			GeyserConnectionUtils.injectMappings(data, cntr);
 		}
-
-		{
-			GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(connection.getPlayer(), server.getBoundAddress().getPort(), packsB);
-		}
+		//Does nothing if the player is not a bedrock player
+		GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(connection.getPlayer(), server.getBoundAddress().getPort(), bedrock_resourcepacks);
 	}
 
 

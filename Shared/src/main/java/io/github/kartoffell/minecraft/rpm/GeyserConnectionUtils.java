@@ -89,7 +89,7 @@ public class GeyserConnectionUtils {
                 }
             }
         }
-        ItemRegistryPopulator.populate(); // invokes onGeyserDefineCustomItemsEvent
+//        ItemRegistryPopulator.populate(); // invokes onGeyserDefineCustomItemsEvent
     }
 
     public static boolean isGeyserPlayer(UUID uuid) {

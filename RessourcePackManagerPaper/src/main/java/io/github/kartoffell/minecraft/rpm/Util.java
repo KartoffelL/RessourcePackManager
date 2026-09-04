@@ -1,16 +1,18 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.TranslationArgument;
-import org.apache.commons.codec.digest.DigestUtils;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.*;
 
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 public class Util {
 
@@ -32,10 +34,17 @@ public class Util {
         return ByteBuffer.wrap(data, 16, 4).order(ByteOrder.BIG_ENDIAN).getInt();
     }
 
-    public static String hashFile(File f) throws FileNotFoundException, IOException {
-        try (InputStream in = new FileInputStream(f)) {
-            return DigestUtils.sha1Hex(in);
+    public static String hashFile(File f) throws FileNotFoundException, IOException, NoSuchAlgorithmException {
+        final var md = MessageDigest.getInstance("MD");
+        try (final var in = new DigestInputStream(new FileInputStream(f), md)) {
+            in.readAllBytes();
         }
+        final var b = md.digest();
+        StringBuilder result = new StringBuilder();
+        for (byte value : b) {
+            result.append(Integer.toString((value & 0xff) + 0x100, 16).substring(1));
+        }
+        return result.toString();
     }
 
     public static NamespacedKey getDefaultNameSpace(String name, String defNamespace) {

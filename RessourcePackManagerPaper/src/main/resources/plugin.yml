@@ -4,7 +4,7 @@ api-version: '1.21'
 depend: [ ]
 softdepend: [ Geyser-Spigot ]
 load: STARTUP
-main: Kartoffel.Licht.minecraft.ressourcepackmanager.Main
+main: io.github.kartoffell.minecraft.rpm.Main
 #bootstrapper: Kartoffel.Licht.minecraft.ressourcepackmanager.Bootstrap
 authors:
   - Kareem Athamneh

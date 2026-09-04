@@ -1,6 +1,5 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
-import Kartoffel.Licht.minecraft.ressourcepackmanager.CustomBlock.CustomBlockMother;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -26,7 +25,7 @@ public class JavaResourcepackWriter {
 //	private HashMap<Material, JsonArray> cases = new HashMap<>();
     private HashMap<String, JsonObject> armor = new HashMap<>();
     private JsonObject sounds;
-    private List<CustomBlockMother> used = new ArrayList<>();
+    private List<CustomBlock.CustomBlockMother> used = new ArrayList<>();
     public JavaResourcepackWriter(File file, byte[] info, byte[] iconPng) throws IOException {
         this.zos = new ZipOutputStream(new FileOutputStream(file));
         zos.putNextEntry(new ZipEntry("pack.mcmeta"));
@@ -167,7 +166,7 @@ public class JavaResourcepackWriter {
 
     }
 
-    public int addCustomBlock(String name, byte[] png, String modelJson, CustomBlockMother mother) throws IOException {
+    public int addCustomBlock(String name, byte[] png, String modelJson, CustomBlock.CustomBlockMother mother) throws IOException {
         //Adding model and texture of custom item
         zos.putNextEntry(new ZipEntry("assets/minecraft/models/block/" + name + ".json"));
         if (modelJson == null) {
@@ -218,7 +217,7 @@ public class JavaResourcepackWriter {
             zos.write(sounds.toString().getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        for (CustomBlockMother m : used) {
+        for (CustomBlock.CustomBlockMother m : used) {
             zos.putNextEntry(new ZipEntry("assets/minecraft/blockstates/" + m.getBlockName() + ".json"));
             zos.write(m.customNoteBlockState.toString().getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();

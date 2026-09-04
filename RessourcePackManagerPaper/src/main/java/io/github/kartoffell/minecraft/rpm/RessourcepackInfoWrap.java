@@ -1,4 +1,4 @@
-package Kartoffel.Licht.minecraft.ressourcepackmanager;
+package io.github.kartoffell.minecraft.rpm;
 
 import net.kyori.adventure.resource.ResourcePackInfo;
 import org.jetbrains.annotations.NotNull;
