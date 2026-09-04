@@ -54,7 +54,7 @@ public class Sites {
                 var m = s.getItemMeta();
                 var mc = m.getCustomModelDataComponent();
                 mc.setFloats(List.of(-58f));
-                mc.setStrings(List.of(a.getDataName()));
+                mc.setStrings(List.of(a.getName().toString()));
                 m.setCustomModelDataComponent(mc);
                 m.displayName(Component.text(a.getDataName() + " (" + a.getCategory() + ")"));
                 s.setItemMeta(m);

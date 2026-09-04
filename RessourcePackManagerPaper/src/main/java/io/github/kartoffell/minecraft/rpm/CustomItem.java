@@ -21,6 +21,7 @@ import org.bukkit.inventory.RecipeChoice.ExactChoice;
 import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
+import org.geysermc.geyser.api.util.CreativeCategory;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.charset.StandardCharsets;
@@ -30,6 +31,42 @@ import java.util.List;
 import java.util.Set;
 
 public class CustomItem {
+
+    public enum Bedrock_CreativeCategory {
+        ALL("all", 0),
+        CONSTRUCTION("construction", 1),
+        NATURE("nature", 2),
+        EQUIPMENT("equipment", 3),
+        ITEMS("items", 4),
+        ITEM_COMMAND_ONLY("item_command_only", 5),
+        NONE("none", 6);
+
+        private final String bedrockName;
+        private final int id;
+
+        Bedrock_CreativeCategory(String bedrockName, int id) {
+            this.bedrockName = bedrockName;
+            this.id = id;
+        }
+
+        /**
+         * Gets the bedrock name (used in behavior packs) of the category.
+         *
+         * @return the name of the category
+         */
+        public String bedrockName() {
+            return bedrockName;
+        }
+
+        /**
+         * Gets the internal ID of the category.
+         *
+         * @return the ID of the category
+         */
+        public int id() {
+            return id;
+        }
+    }
 
     //	public boolean isAttackCooldown() {
 //		return attackCooldown;
@@ -48,7 +85,10 @@ public class CustomItem {
     public static final String DEFAULT_ITEM = "minecraft:knowledge_book";
     private NamespacedKey name;
     private volatile ItemStack item;
-    private volatile CUSTOM_ITEM_TYPE type = null;
+//    private volatile CUSTOM_ITEM_TYPE type = null;
+    private volatile String bedrockCreativeGroup;
+    private volatile Bedrock_CreativeCategory bedrockCreativeCategory;
+    private volatile boolean isHandheld;
     //	private NamespacedKey[] recipes = new NamespacedKey[0];
 //	private HashMap<Entity, Long> cooldown = new HashMap<>();
 //	private long cooldownTime = 0;
@@ -94,15 +134,27 @@ public class CustomItem {
             json = jsono.getAsJsonObject();
         }
         //Static parsing of the item and basic settings.
-        var typp = get(json, "itemType", CUSTOM_ITEM_TYPE.PRODUCT.toString(), false);
-        {
-            CUSTOM_ITEM_TYPE r;
-            try {
-                r = CUSTOM_ITEM_TYPE.valueOf(typp.toUpperCase());
-            } catch (Exception e) {
-                throw new ParseError("Item type invalid! allowed are " + Arrays.toString(CUSTOM_ITEM_TYPE.values()) + "! found: '" + typp + "'", access, e);
-            }
-            this.setCIType(r);
+//        var typp = get(json, "itemType", CUSTOM_ITEM_TYPE.MUTABLE.toString(), false);
+//        {
+//            CUSTOM_ITEM_TYPE r;
+//            try {
+//                r = CUSTOM_ITEM_TYPE.valueOf(typp.toUpperCase());
+//            } catch (Exception e) {
+//                throw new ParseError("Item type invalid! allowed are " + Arrays.toString(CUSTOM_ITEM_TYPE.values()) + "! found: '" + typp + "'", access, e);
+//            }
+//            this.setCIType(r);
+//        }
+        final var categ = get(json, "creativeCategory", Bedrock_CreativeCategory.ITEMS.name(), false);
+        try {
+            bedrockCreativeCategory = Bedrock_CreativeCategory.valueOf(categ);
+        } catch (Exception e) {
+            throw new ParseError("Item creative category invalid! allowed are " + Arrays.toString(Bedrock_CreativeCategory.values()) + "! found: '" + categ + "'", access, e);
+        }
+        bedrockCreativeGroup = get(json, "creativeGroup", "minecraft:itemGroup.name.miscFood", false);
+        if(json.has("handheld")) {
+            isHandheld = get(json, "handheld", false, false);
+        } else { //Rough approximation
+            isHandheld = displayHandHeld(mat);
         }
 //		inheritRecipes = get(json, "inheriteRecipes", true);
 //		if(json.has("cooldown")) {
@@ -113,6 +165,20 @@ public class CustomItem {
 //			this.interactCooldown = cdt.contains("i");
 //			this.breakCooldown = cdt.contains("b");
 //		}
+    }
+
+    public static boolean displayHandHeld(Material material) {
+        //TODO add api for that
+        final var name = material.name();
+        return name.contains("PICKAXE") ||
+                name.contains("AXE") ||
+                name.contains("SHOVEL") ||
+                name.contains("HOE") ||
+                name.contains("SWORD") ||
+                name.contains("SPEAR") ||
+                name.contains("MACE") ||
+                name.contains("SHEARS") ||
+                name.contains("FISHING_ROD");
     }
 
     @NotNull
@@ -198,9 +264,10 @@ public class CustomItem {
     }
 
     void applyModel(int index) {
-        item.setData(DataComponentTypes.CUSTOM_MODEL_DATA,
-                CustomModelData.customModelData().addFloat((float) index).addStrings(List.of(getDataName(), CustomItemContainer.defaultGovenor)));
-        item.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("minecraft", getDataName()));
+        //RPM uses item models instead of custom model data.
+//        item.setData(DataComponentTypes.CUSTOM_MODEL_DATA,
+//                CustomModelData.customModelData().addFloat((float) index).addStrings(List.of(getDataName(), CustomItemContainer.defaultGovenor)));
+        item.setData(DataComponentTypes.ITEM_MODEL, name);
         this.index = index;
     }
 
@@ -225,16 +292,16 @@ public class CustomItem {
         return name.asString().replace(':', '/');
     }
 
-    public CUSTOM_ITEM_TYPE getCIType() {
-        return type;
-    }
-
-    //	public long getCooldownTime() {
-//		return cooldownTime;
-//	}
-    public void setCIType(CUSTOM_ITEM_TYPE type) {
-        this.type = type;
-    }
+//    public CUSTOM_ITEM_TYPE getCIType() {
+//        return type;
+//    }
+//
+//    //	public long getCooldownTime() {
+////		return cooldownTime;
+////	}
+//    public void setCIType(CUSTOM_ITEM_TYPE type) {
+//        this.type = type;
+//    }
 
     public CustomRecipeData[] getRecipes() {
         return recipess;
@@ -323,7 +390,7 @@ public class CustomItem {
 //            throw new ParseError("Failed to parse Item nbt '" + name + "'!", this.pack, new NullPointerException());
         this.item = res;
         itemNBTFile = null;
-        container.applyUpdateFixer(item/*, type == CUSTOM_ITEM_TYPE.INGREDIENT*/); //fix bug where crafting with custom items does not work, since the update fixer is not set in recipes!
+//        container.applyUpdateFixer(item/*, type == CUSTOM_ITEM_TYPE.INGREDIENT*/); //fix bug where crafting with custom items does not work, since the update fixer is not set in recipes!
     }
 
     public void parseItemRecipies() throws ParseError { //PackAccess pacc, String file, CustomItem item, CustomItemContainer container, String dnamespace
@@ -712,19 +779,32 @@ public class CustomItem {
         return nbtString;
     }
 
+    public Bedrock_CreativeCategory getBedrockCreativeCategory() {
+        return bedrockCreativeCategory;
+    }
+
+    public String getBedrockCreativeGroup() {
+        return bedrockCreativeGroup;
+    }
+
+    public boolean isHandheld() {
+        return isHandheld;
+    }
+
     /**
      * In the future, custom items will be freely usable in recipes, since handling those will be managed by the manager.
+     * -> The future is now. All custom items will be mutable from now on.
      */
-    @Deprecated
-    public static enum CUSTOM_ITEM_TYPE {
-        PRODUCT("product"), //A product can't be used in crafting. Products will only keep in-game changable components (enchantments, damage, custom name...)
-        MUTABLE("mutable"), //Mutables can't be used in crafting. They will not be updated and keep all modifications afterwards. (experimental)
-        INGREDIENT("ingredient"); //Ingredients can be used in crafting. They should not be mutable and may be updated to be sure
-        public final String a;
-
-        CUSTOM_ITEM_TYPE(String a) {
-            this.a = a;
-        }
-    }
+//    @Deprecated
+//    public static enum CUSTOM_ITEM_TYPE {
+////        PRODUCT("product"), //A product can't be used in crafting. Products will only keep in-game changable components (enchantments, damage, custom name...)
+//        MUTABLE("mutable"); //Mutables can't be used in crafting. They will not be updated and keep all modifications afterwards. (experimental)
+////        INGREDIENT("ingredient"); //Ingredients can be used in crafting. They should not be mutable and may be updated to be sure
+//        public final String a;
+//
+//        CUSTOM_ITEM_TYPE(String a) {
+//            this.a = a;
+//        }
+//    }
 
 }

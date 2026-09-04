@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 /**
- * Utilities
+ * Utilities shared across paper and velocity.
+ * This Class is a common implementation of a simple .zip serving host, meant to be injected into the minecraft/velocity channels.
  */
 public class RessourcepackConnectionUtil extends ChannelInboundHandlerAdapter {
 
@@ -81,7 +82,7 @@ public class RessourcepackConnectionUtil extends ChannelInboundHandlerAdapter {
                         //Remove all other handlers
                         child.pipeline().toMap().values().stream().filter((bd) -> bd != this).forEach((da) -> child.pipeline().remove(da)); //Remove all except this!
                         offloadGroup.execute(() -> { //Some other thread to offload!
-                            final var dat = MAP.apply(key); //We have to trust that downloading from the backend server won't block, as there is no timeout for it!
+                            final var dat = MAP.apply(key); //Get the pack data. This may or may not block for a short amount of time.
                             ctx.executor().execute(() -> { //Back to Netty thread
                                 if (dat == null) {
                                     ctx.close();

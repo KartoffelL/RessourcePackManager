@@ -3,25 +3,19 @@ package io.github.kartoffell.minecraft.rpm;
 import io.github.kartoffell.minecraft.rpm.PackLoader.NotAnPackException;
 import io.github.kartoffell.minecraft.rpm.PackLoader.ParseError;
 import io.github.kartoffell.minecraft.rpm.PackLoader.errorHandler;
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.Multimap;
 import com.google.common.io.Files;
 import com.google.gson.JsonSyntaxException;
 import io.github.kartoffell.minecraft.rpm.misc.DataPackWriter;
 import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
-import io.netty.channel.ChannelHandler;
-import io.netty.channel.ChannelHandler.Sharable;
 import io.netty.channel.ChannelInboundHandlerAdapter;
-import io.netty.util.ReferenceCountUtil;
 import io.papermc.paper.connection.PlayerCommonConnection;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.datacomponent.DataComponentTypes;
-import io.papermc.paper.datacomponent.item.CustomModelData;
-import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
+import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.CartographyItemEvent;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
@@ -57,9 +51,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.view.MerchantView;
 import org.bukkit.persistence.PersistentDataAdapterContext;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
+import org.geysermc.api.Geyser;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
@@ -67,7 +61,6 @@ import org.jspecify.annotations.NonNull;
 import java.io.*;
 import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -75,10 +68,8 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -235,7 +226,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public DataPackWriter.Builder DATAPACK_WRITER; //Datapack writer for everything, that may be reloaded using Bukkit.reloadData()
     public File[] java_packs = null;
     public File[] bedrock_packs = null;
-    public byte[] bedrock_packs_MAP = null; //Item mapping comprimized data
+//    public byte[] bedrock_packs_MAP = null; //Item mapping comprimized data
     //Configuration
     public boolean DO_PACK_VALIDATION = false;
     public String UPLOADSCRIPT = "";
@@ -251,13 +242,19 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     //State
     boolean enabled = false;
     boolean datareload = false;
+
+    /**
+     * Accesspoint to geyser
+     */
+    GeyserConnectionUtilsImpl GEYSER_UTILS;
+
 //    private boolean LIMBO_WITH_WORLD = true; //Only affects java players
 //    private boolean LIMBO_WITH_PACKETBLOCK = true; //Only affects java players
     //Private Members
-    private boolean enableGeyser = true;
+//    private boolean enableGeyser = true;
     private UUID generatedPackUUID;
-    private boolean geyserPresent = true;
-    private @Nullable World LIMBO_WORLD;
+//    private boolean geyserPresent = true;
+//    private @Nullable World LIMBO_WORLD;
 //    private HashMap<Player, tempPlayerDat> loadingPlayers = new HashMap<>();
     private Channel serverChannel;
     private short SESSIONID = 0;
@@ -306,7 +303,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         var pts = paths.stream().map((a) -> Path.of(str, a));
         loadCustomData(false, pts);
         Bukkit.getOnlinePlayers().forEach((a) -> {
-            sendRessourcePacksToPlayer(a.getConnection(), null);
+            sendRessourcePacksToPlayer(a.getConnection(), false);
         });
     }
 
@@ -334,9 +331,8 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         for (File f : filesToDelete)
             f.delete();
         filesToDelete.clear();
-        if (enableGeyser) {
-            GeyserConnectionUtilsImpl.uninit(); //Close geyser
-        }
+        if(GEYSER_UTILS != null)
+            GEYSER_UTILS.disable();
     }
 
     @Override
@@ -358,7 +354,6 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 generatedPackUUID = UUID.fromString(config.getString("generatedPackUUID", UUID.randomUUID().toString()));
             } catch (Exception e) {
                 log.warning(String.format(Messages.CONFIG_LOAD_FAIL, e));
-                e.printStackTrace();
             }
             try {
                 var d = new YamlConfiguration();
@@ -376,7 +371,6 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 d.save(ymlfile);
             } catch (Exception e) {
                 log.warning(String.format(Messages.MESSAGE_LOAD_FAIL, e));
-                e.printStackTrace();
             }
         }
         //Registration
@@ -410,9 +404,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             }
         }
         //Geyser connection
-        if (enableGeyser) {
-            Plugin geyser = getServer().getPluginManager().getPlugin("Geyser-Spigot"); //Check if plugin is loaded and ready.
-            geyserPresent = GeyserConnectionUtilsImpl.init(geyser != null, this);
+        final var plugin_geyser = getServer().getPluginManager().getPlugin("Geyser-Spigot"); //Check if plugin is loaded and ready.
+        if(GeyserConnectionUtils.check() && plugin_geyser != null) {
+            GEYSER_UTILS = new GeyserConnectionUtilsImpl(()->bedrock_packs, ()->item_container);
+            GEYSER_UTILS.enable();
         }
         //Register commands
         PluginCommands.register(this);
@@ -642,25 +637,25 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             JavaResourcepackWriter jrw = new JavaResourcepackWriter(rpackJava, packmcmetaBytes, iconBytes);
             item_container.getParsedItems().forEach((a, b) -> {
                 try {
-                    jrw.addCustomItemTexture(b.getType(), b.getDataName(), b.getImageFile(), b.getModelFile() == null ? null : new String(b.getModelFile(), StandardCharsets.UTF_8), null);
+                    jrw.addCustomItemTexture(b.getName(), b.getImageFile(), b.getModelFile() == null ? null : new String(b.getModelFile(), StandardCharsets.UTF_8), null);
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }
             });
             sound_container.getSounds().forEach((a) -> {
                 try {
-                    jrw.addCustomSound(a.getDataName(), a.getCategory(), a.getOgg());
+                    jrw.addCustomSound(a.getName(), a.getCategory(), a.getOgg());
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }
             });
-            block_container.getBlocks().forEach((a) -> {
-                try {
-                    a.applyModel(jrw.addCustomBlock(a.getDataName(), a.getPng(), a.getModel(), a.cbm));
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-            });
+//            block_container.getBlocks().forEach((a) -> {
+//                try {
+//                    a.applyModel(jrw.addCustomBlock(a.getDataName(), a.getPng(), a.getModel(), a.cbm));
+//                } catch (IOException e) {
+//                    throw new RuntimeException(e);
+//                }
+//            });
             armor_container.getArmors().forEach((a) -> {
                 try {
                     jrw.addCustomArmor(a.getKey(), a.getValue());
@@ -689,7 +684,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             item_container.getParsedItems().forEach((a, b) -> {
                 try {
                     if (b.getImageFile() != null) {
-                        brw.addCustomItemTexture(b.getIndex(), b.getDataName(), b.getImageFile());
+                        brw.addCustomItemTexture(b.getIndex(), b.getName(), b.getImageFile());
                     }
                 } catch (IOException e) {
                     throw new RuntimeException(e);
@@ -727,49 +722,47 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         return new RessourcepackInfoWrap(uuid, "", name, path);
     }
 
-    /*
-     * Returns replacement, same as input if nothing happens. Makes this item useless if no custom item is registered or cooldown is in use
-     */
-    public ItemStack fixItem(ItemStack item, Entity p/*/* Event actionType, boolean allowCooldownActivate*/) { //TODO add namespace to custom items so custom items governed by this plugin are distinct
-        if (item == null)
-            return item;
-        if (item_container == null)
-            return item;
-        io.papermc.paper.datacomponent.item.@Nullable CustomModelData d = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
-        if (d != null) { //Is custom item
-            List<String> s = d.strings();
-            if (s != null) {
-                int size = s.size();
-                boolean needsReset = size == 3;
-                if (s.size() >= 2) {
-                    String[] name = s.get(0).split("/", 2);
-                    String governor = s.get(1);
-                    if (governor.equals(CustomItemContainer.defaultGovenor)) { //Its a custom item!################################
-                        CustomItem i = item_container.getCustomItemByNameOrNull(new NamespacedKey(name[0], name[1]));
-                        boolean isblocker = item_container.isBlocker(item);
-                        if (i != null) {
-                            if (needsReset)
-                                return i.getItem().add(item.getAmount() - 1); //Resets item
-//								if(i.getCIType() != CUSTOM_ITEM_TYPE.MUTABLE || isblocker) //Only MUTABLE objects should never be updated.
-                            if (!item_container.isItemUptoDate(item)) { //Update
-                                ItemStack nw = fixItem_getItemStack(item, i);
-                                if (item.hasData(DataComponentTypes.CUSTOM_NAME))//keep name
-                                    nw.setData(DataComponentTypes.CUSTOM_NAME, item.getData(DataComponentTypes.CUSTOM_NAME));
-                                if (item.hasData(DataComponentTypes.ENCHANTMENTS)) //keep enchantments
-                                    nw.setData(DataComponentTypes.ENCHANTMENTS, item.getData(DataComponentTypes.ENCHANTMENTS));
-//										}//#####
-                                nw.setAmount(item.getAmount());
-                                return nw;
-                            }
-                        } else { //When item not found, block
-                            return isblocker ? item : item_container.generateBlocked(item, String.format(Messages.INGAME_INVALID_ITEM, d.strings()));
-                        }
-                    }//################################################################################################################################
-                }
-            }
-        }
-        return item;
-    }
+//    /*
+//     * Returns replacement, same as input if nothing happens. Makes this item useless if no custom item is registered or cooldown is in use
+//     */
+//    public ItemStack fixItem(ItemStack item, Entity p/*/* Event actionType, boolean allowCooldownActivate*/) { //TODO add namespace to custom items so custom items governed by this plugin are distinct
+//        if (item == null)
+//            return item;
+//        if (item_container == null)
+//            return item;
+//        io.papermc.paper.datacomponent.item.@Nullable CustomModelData d = item.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
+//        if (d != null) { //Is custom item
+//            List<String> s = d.strings();
+//            int size = s.size();
+//            boolean needsReset = size == 3;
+//            if (s.size() >= 2) {
+//                String[] name = s.get(0).split("/", 2);
+//                String governor = s.get(1);
+//                if (governor.equals(CustomItemContainer.defaultGovenor)) { //Its a custom item!################################
+//                    CustomItem i = item_container.getCustomItemByNameOrNull(new NamespacedKey(name[0], name[1]));
+//                    boolean isblocker = item_container.isBlocker(item);
+//                    if (i != null) {
+//                        if (needsReset)
+//                            return i.getItem().add(item.getAmount() - 1); //Resets item
+////								if(i.getCIType() != CUSTOM_ITEM_TYPE.MUTABLE || isblocker) //Only MUTABLE objects should never be updated.
+//                        if (!item_container.isItemUptoDate(item)) { //Update
+//                            ItemStack nw = fixItem_getItemStack(item, i);
+//                            if (item.hasData(DataComponentTypes.CUSTOM_NAME))//keep name
+//                                nw.setData(DataComponentTypes.CUSTOM_NAME, item.getData(DataComponentTypes.CUSTOM_NAME));
+//                            if (item.hasData(DataComponentTypes.ENCHANTMENTS)) //keep enchantments
+//                                nw.setData(DataComponentTypes.ENCHANTMENTS, item.getData(DataComponentTypes.ENCHANTMENTS));
+////										}//#####
+//                            nw.setAmount(item.getAmount());
+//                            return nw;
+//                        }
+//                    } else { //When item not found, block
+//                        return isblocker ? item : item_container.generateBlocked(item, String.format(Messages.INGAME_INVALID_ITEM, d.strings()));
+//                    }
+//                }//################################################################################################################################
+//            }
+//        }
+//        return item;
+//    }
 
     private static @NonNull ItemStack fixItem_getItemStack(ItemStack item, CustomItem i) {
         ItemStack nw = i.getItem(); //Item should have new update fixer
@@ -788,6 +781,8 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 
     public String getHost(PlayerConnection player) {
         var d = player.getVirtualHost();
+        if(d == null)
+            throw new IllegalArgumentException(String.format("Player %s does not have virtual host!", player));
         return d.getHostString() + ":" + (d.getPort());
     }
 
@@ -826,9 +821,6 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         return UUID.nameUUIDFromBytes(name.getBytes());
     }
 
-    public boolean isBedrockPlayer(PlayerCommonConnection p) {
-        return p.getClientBrandName().equalsIgnoreCase("Geyser");
-    }
 
 //    public void limboPlayer(Player pl/*, boolean withBlock, boolean withWorld*/) { //Note that certain things (eg. fire ticks) might continue ticki!
 ////        if (withWorld)
@@ -852,9 +844,11 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //    }
 
     public void loadCustomData(boolean printTimings, Stream<Path> packs) throws IOException {
-        for (var p : Bukkit.getOnlinePlayers())
-            if (isBedrockPlayer(p.getConnection()))
-                p.kick(Component.text(Messages.CLIENT_RELOADING_PACKS), Cause.RESOURCE_PACK_REJECTION);
+//        for (var p : Bukkit.getOnlinePlayers())
+//            if (GeyserConnectionUtils.isBedrockPlayer(p.getConnection()))
+//                p.kick(Component.text(Messages.CLIENT_RELOADING_PACKS), Cause.RESOURCE_PACK_REJECTION);
+        if(GEYSER_UTILS != null)
+            GEYSER_UTILS.reload();
         removeAllRessourcepacks();
         loadTimings.clear();
         loadTimings.add(Map.entry("start", System.nanoTime()));
@@ -868,8 +862,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         if (armor_container != null)
             armor_container.unregister();
         resource_packs.clear();
-        bedrock_packs_MAP = null;
-        GeyserConnectionUtilsImpl.clear();
+//        bedrock_packs_MAP = null;
+//        {
+//
+//        }
         {
             SESSIONID = (short) System.nanoTime();
             for (File f : filesToDelete)
@@ -882,8 +878,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         block_container = new CustomBlockContainer();
         armor_container = new CustomArmorContainer();
         File cache = new File(getDataFolder().getAbsolutePath() + "/cache");
-        if(!cache.mkdirs())
-            throw new IllegalStateException(String.format("Failed to create dirs %s!", cache.getAbsolutePath()));
+        cache.mkdirs();
         String uuida = UUID.randomUUID().toString();
         File rpackJava = new File(cache.getAbsolutePath() + "/serverAssets.zip");
         File rpackBedrock = new File(cache.getAbsolutePath() + "/serverAssets.mcpack");
@@ -901,16 +896,15 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             throw e;
         }
         File rsrc = new File("resourcepacks");
-        if(!rsrc.mkdirs())
-            throw new IllegalStateException(String.format("Failed to create dirs %s!", rsrc.getAbsolutePath()));
+        rsrc.mkdirs();
         sites = new Sites();
         sites.generateSites(item_container, sound_container, block_container);
         loadTimings.add(Map.entry("site generation", System.nanoTime()));
         //		sound_container.generateSites(); //TODO
         //##################################################################
         File[] javaRes = rsrc.listFiles((dir, name) -> name.endsWith(".zip"));
-        File[] bedrockRes = rsrc.listFiles((dir, name) -> name.endsWith(".mcpack"));
         assert javaRes != null;
+        File[] bedrockRes = rsrc.listFiles((dir, name) -> name.endsWith(".mcpack"));
         assert bedrockRes != null;
         if (DO_PACK_VALIDATION) {
             javaRes = Stream.of(javaRes).filter((f) -> { //Disable pack validation
@@ -941,7 +935,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 }
                 return true;
             }).toArray(File[]::new);
-            if (enableGeyser) {
+            if (GEYSER_UTILS != null) {
                 bedrockRes = Stream.of(bedrockRes).filter((f) -> {
                     boolean hasInfo = false;
                     boolean hasPng = false;
@@ -972,16 +966,22 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 }).toArray(File[]::new);
             }
         }
+        //Pack size validation
         if(javaRes.length + 1 > Byte.MAX_VALUE)
             throw new IllegalStateException("Too many java resourcepacks! Got " + (javaRes.length + 1) + " (Max is 127)");
         java_infos = new RessourcepackInfoWrap[javaRes.length + 1];
-        java_packs = javaRes;
+        java_packs = new File[javaRes.length+1];
+        java_packs[0] = rpackJava;
+        System.arraycopy(javaRes, 0, java_packs, 1, javaRes.length);
         if(bedrockRes.length + 1 > Byte.MAX_VALUE)
             throw new IllegalStateException("Too many bedrock resourcepacks! Got " + (bedrockRes.length + 1) + " (Max is 127)");
         bedrock_infos = new RessourcepackInfoWrap[bedrockRes.length + 1];
-        java_packs = bedrockRes;
-        int i = 0;
+        bedrock_packs = new File[bedrockRes.length+1];
+        bedrock_packs[0] = rpackBedrock;
+        System.arraycopy(bedrockRes, 0, bedrock_packs, 1, bedrockRes.length);
+        //Uploading resourcepacks
         try {
+            int i = 0;
             for (File ff : javaRes) { //Normal java resourcepacks
                 File f = new File(cache.getAbsolutePath() + "/" + ff.getName());
                 f.createNewFile();
@@ -991,10 +991,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 java_infos[i] = uploadResourcepack(f, getUUIDFromName(f.getName()), ff.getName(), false);
                 i++;
             }
-            { //Generated java resourcepack
+            {
                 java_infos[i] = uploadResourcepack(rpackJava, generatedPackUUID, rpackJava.getName(), false);
             }
-            if (enableGeyser) {
+            if (GEYSER_UTILS != null) {
                 i = 0;
                 for (File ff : bedrockRes) { //Normal bedrock resourcepacks
                     File f = new File(cache.getAbsolutePath() + "/" + ff.getName());
@@ -1005,49 +1005,48 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     bedrock_infos[i] = uploadResourcepack(f, getUUIDFromName(f.getName()), ff.getName(), true);
                     i++;
                 }
-                { //Generated bedrock resourcepacks
+                {
                     bedrock_infos[i] = uploadResourcepack(rpackBedrock, generatedPackUUID, rpackBedrock.getName(), true);
                 }
             }
-            if (enableGeyser) { //Generate bedrock item mappings
-                { //TODO add bedrock support
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    DataOutputStream dos = new DataOutputStream(baos);
-
-                    final Multimap<Material, Object[]> entries = HashMultimap.create();
-                    item_container.getParsedItems().forEach((a, b) -> {
-                        entries.put(b.getMat(), new Object[]{b.getDataName(), b.getIndex(), Util.getWidth(b.getImageFile())});
-                    });
-                    var m = entries.asMap();
-                    dos.writeShort(m.size());
-                    m.forEach((a, b) -> {
-                        String nam = a.getKey().toString();
-                        try {
-                            dos.writeShort(nam.length());
-                            dos.write(nam.getBytes());
-                            dos.writeShort(b.size());
-                            b.forEach((c) -> {
-                                try {
-                                    String cinam = (String) c[0];
-                                    dos.writeShort(cinam.length());
-                                    dos.write(cinam.getBytes());
-                                    dos.writeInt((int) c[1]);
-                                    dos.writeInt((int) c[2]);
-                                    dos.writeByte(4);
-                                } catch (IOException e) {
-                                }
-                            });
-                        } catch (IOException e) {
-                        }
-                    });
-                    byte[] mapData = baos.toByteArray();
-                    bedrock_packs_MAP = mapData;
-                    //					GeyserConnectionUtils.injectMappings(mapData);
-                }
-            }
+//            if (enableGeyser) { //Generate bedrock item mappings
+//                { //TODO add bedrock support
+//                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+//                    DataOutputStream dos = new DataOutputStream(baos);
+//
+//                    final Multimap<Material, Object[]> entries = HashMultimap.create();
+//                    item_container.getParsedItems().forEach((a, b) -> {
+//                        entries.put(b.getMat(), new Object[]{b.getDataName(), b.getIndex(), Util.getWidth(b.getImageFile())});
+//                    });
+//                    var m = entries.asMap();
+//                    dos.writeShort(m.size());
+//                    m.forEach((a, b) -> {
+//                        String nam = a.getKey().toString();
+//                        try {
+//                            dos.writeShort(nam.length());
+//                            dos.write(nam.getBytes());
+//                            dos.writeShort(b.size());
+//                            b.forEach((c) -> {
+//                                try {
+//                                    String cinam = (String) c[0];
+//                                    dos.writeShort(cinam.length());
+//                                    dos.write(cinam.getBytes());
+//                                    dos.writeInt((int) c[1]);
+//                                    dos.writeInt((int) c[2]);
+//                                    dos.writeByte(4);
+//                                } catch (IOException e) {
+//                                }
+//                            });
+//                        } catch (IOException e) {
+//                        }
+//                    });
+//                    byte[] mapData = baos.toByteArray();
+//                    bedrock_packs_MAP = mapData;
+//                    					GeyserConnectionUtils.injectMappings(mapData);
+//                }
+//            }
         } catch (Exception e1) {
-            log.warning(Messages.FAIL_LOAD_RESOURCEPACK);
-            e1.printStackTrace();
+            log.warning(Messages.FAIL_LOAD_RESOURCEPACK +" " + e1);
         }
 
         loadTimings.add(Map.entry("pack uploading", System.nanoTime()));
@@ -1106,55 +1105,55 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         log.warning("Total: " + (total / 1000000) + "ms");
     }
 
-    public void prepareLimboWorld() {
-        if (LIMBO_WORLD != null)
-            return;
-        //Limbo World
-        //String.format("%s/%s/prw", Bukkit.getPluginsFolder().getName(), getDataFolder().getName())
-        LIMBO_WORLD = Bukkit.createWorld(WorldCreator.name("rpm_limbo").generator(new ChunkGenerator() {
-            @Override
-            public void generateBedrock(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
-                                        @NotNull ChunkData chunkData) {
-            }
-
-            @Override
-            public void generateCaves(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
-                                      @NotNull ChunkData chunkData) {
-            }
-
-            @Override
-            public void generateNoise(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
-                                      @NotNull ChunkData chunkData) {
-            }
-
-            @Override
-            public void generateSurface(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
-                                        @NotNull ChunkData chunkData) {
-            }
-
-            @Override
-            public BiomeProvider getDefaultBiomeProvider(@NotNull WorldInfo worldInfo) {
-                return new BiomeProvider() {
-                    final List<Biome> biomes = List.of(Biome.THE_END);
-
-                    @Override
-                    public @NotNull Biome getBiome(@NotNull WorldInfo worldInfo, int x, int y, int z) {
-                        return Biome.THE_END;
-                    }
-
-                    @Override
-                    public @NotNull List<Biome> getBiomes(@NotNull WorldInfo worldInfo) {
-                        return biomes;
-                    }
-                };
-            }
-        }));
-//        LIMBO_WORLD.setSpawnFlags(false, false);
-        LIMBO_WORLD.setVoidDamageEnabled(false);
-        LIMBO_WORLD.setDifficulty(Difficulty.PEACEFUL);
-        LIMBO_WORLD.setViewDistance(2);
-        LIMBO_WORLD.setAutoSave(false);
-    }
+//    public void prepareLimboWorld() {
+//        if (LIMBO_WORLD != null)
+//            return;
+//        //Limbo World
+//        //String.format("%s/%s/prw", Bukkit.getPluginsFolder().getName(), getDataFolder().getName())
+//        LIMBO_WORLD = Bukkit.createWorld(WorldCreator.name("rpm_limbo").generator(new ChunkGenerator() {
+//            @Override
+//            public void generateBedrock(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
+//                                        @NotNull ChunkData chunkData) {
+//            }
+//
+//            @Override
+//            public void generateCaves(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
+//                                      @NotNull ChunkData chunkData) {
+//            }
+//
+//            @Override
+//            public void generateNoise(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
+//                                      @NotNull ChunkData chunkData) {
+//            }
+//
+//            @Override
+//            public void generateSurface(@NotNull WorldInfo worldInfo, @NotNull Random random, int chunkX, int chunkZ,
+//                                        @NotNull ChunkData chunkData) {
+//            }
+//
+//            @Override
+//            public BiomeProvider getDefaultBiomeProvider(@NotNull WorldInfo worldInfo) {
+//                return new BiomeProvider() {
+//                    final List<Biome> biomes = List.of(Biome.THE_END);
+//
+//                    @Override
+//                    public @NotNull Biome getBiome(@NotNull WorldInfo worldInfo, int x, int y, int z) {
+//                        return Biome.THE_END;
+//                    }
+//
+//                    @Override
+//                    public @NotNull List<Biome> getBiomes(@NotNull WorldInfo worldInfo) {
+//                        return biomes;
+//                    }
+//                };
+//            }
+//        }));
+////        LIMBO_WORLD.setSpawnFlags(false, false);
+//        LIMBO_WORLD.setVoidDamageEnabled(false);
+//        LIMBO_WORLD.setDifficulty(Difficulty.PEACEFUL);
+//        LIMBO_WORLD.setViewDistance(2);
+//        LIMBO_WORLD.setAutoSave(false);
+//    }
 
     public void removeAllRessourcepacks() {
         if (java_packs == null)
@@ -1174,8 +1173,9 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     //---Each loading player will have an entry in the loadingPlayers map while they are loading.---
     
     //Removed all state-changing code (eg. invisibility) to make the process more forgiving
-    
-    public void sendRessourcePacksToPlayer(PlayerCommonConnection p, Component loadMessage) throws IllegalStateException {
+
+    //Generally, resourcepacks are sent to the player in configuration phase, but on eg. reload, it would be game-phase
+    public void sendRessourcePacksToPlayer(PlayerCommonConnection p, boolean allowBlocking) throws IllegalStateException {
         //		String uniquePlayerKey = getUniquePlayerKey(p.getName());
 //        boolean bedrock = isBedrockPlayer(p);
 //        boolean initConnection = !loadingPlayers.containsKey(p); //Always true for java players
@@ -1191,59 +1191,74 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //        var dat = new tempPlayerDat(new int[]{java_infos.length}, loadMessage, p.playerListName());
 //        loadingPlayers.put(p, dat);
         //Sending metadata to (potential) proxy
-    	boolean bedrock = false;
-        Bukkit.getScheduler().runTaskLater(that, () -> { //Run a tick after, since plugin messaging does not work immediately!
-            if (bedrock)
-                GeyserConnectionUtilsImpl.injectMappings(bedrock_packs_MAP, 0);
-//            if (initConnection) //Always true for java players
-                updateVelocityResourcepacks(p, bedrock); //Since the player is here, update the list of resourcepacks. Include mappings if it's a bedrock player
-        }, 2);//TODO testing, 0&1 ticks are too few->guaranteed rejection of first plugin message?
+//    	boolean bedrock = false;
+//        Bukkit.getScheduler().runTaskLater(that, () -> { //Run a tick after, since plugin messaging does not work immediately!
+//            if (bedrock)
+//                GeyserConnectionUtilsImpl.injectMappings(bedrock_packs_MAP, 0);
+////            if (initConnection) //Always true for java players
+//
+//        }, 2);//TODO testing, 0&1 ticks are too few->guaranteed rejection of first plugin message?
+//        updateVelocityResourcepacks(p, false); //Since the player is here, update the list of resourcepacks. Include mappings if it's a bedrock player
         //Handle pack loading
-        Bukkit.getScheduler().runTaskLater(that, () -> {
-            String host = getHost(p);
-            if (!bedrock) {
-                if (java_infos.length != 0) {
+        String host = getHost(p);
+//        if (!bedrock) {
+            if (java_infos.length != 0) {
 //                    var first = packs[0].toRessourcepackInfo(host);
-                    ResourcePackInfo[] other = new ResourcePackInfo[java_infos.length];
-                    for (int i = 0; i < java_infos.length; i++)
-                        other[i] = java_infos[i].toRessourcepackInfo(host);
-                    sendRessourcePacks(p, other);
+                ResourcePackInfo[] other = new ResourcePackInfo[java_infos.length];
+                for (int i = 0; i < java_infos.length; i++)
+                    other[i] = java_infos[i].toRessourcepackInfo(host);
+                sendRessourcePacks(p, other, allowBlocking);
 //                    p.sendResourcePacks(first, other);
 //                    limboPlayer(p/*, LIMBO_WITH_PACKETBLOCK, LIMBO_WITH_WORLD*/);
-                }
-            } else { //Only do limboing and resourcepack-sending when geyser is present. If not, the proxy will handle pack loading
-            	//Bedrock players are handled explicitly in the joinEvent (in PLAY-phase)
-//                limboPlayer(p/*, false, false*/);
-//                Bukkit.getScheduler().runTaskLater(that, () -> GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(p, Bukkit.getPort(), packs), 1);
             }
-        }, 3);
+//        } else { //Only do limboing and resourcepack-sending when geyser is present. If not, the proxy will handle pack loading
+//            //Bedrock players are handled explicitly in the joinEvent (in PLAY-phase)
+////                limboPlayer(p/*, false, false*/);
+////                Bukkit.getScheduler().runTaskLater(that, () -> GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(p, Bukkit.getPort(), packs), 1);
+//        }
     }
-    
-    public void sendRessourcePacks(PlayerCommonConnection connection, ResourcePackInfo[] infos) {
+
+
+    public void sendRessourcePacks(PlayerCommonConnection connection, ResourcePackInfo[] infos, boolean block) {
         //TODO
     	switch (connection) {
     	case PlayerConfigurationConnection con: { //Preferred time, will sent packs in configuration phase
-    		final var future = new CompletableFuture<String>().whenComplete((string, _)->{
-    			if(string != null)
-    				con.disconnect(Component.text(string).color(NamedTextColor.RED).append(Component.text("(GameConnection)")));
-    		});
+    		final var future = new CompletableFuture<Void>();
+            final Consumer<String> callback = (string)-> {
+                if(string != null)
+                    con.disconnect(Component.text(string).color(NamedTextColor.RED).append(Component.text(" (ConfigConnection)")));
+            };
     		log.warning("DEBUG: " + con.getProfile().getName() + " send packs using configuration connection");
 			con.getAudience().sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
-		    		  .callback(getCallback(future))
+		    		  .callback(getCallback(future, callback, (uuid)->{
+                          for(final var i : infos)
+                              if(i.id().equals(uuid))
+                                  return String.format("%s(#%s)", i.uri(), i.hash());
+                          throw new IllegalStateException();
+                      }))
 		    		  .replace(false)
 		    		  .required(true)
 		    		  .prompt(Component.text(Messages.RESOURCEPACK_PROMPT))
 		    		  .build());
-		      break;
+            if(block)
+                try {future.get();} catch (ExecutionException | InterruptedException e) {throw new RuntimeException(e);}
+            break;
 		}
     	case PlayerGameConnection con: { //Fallback, sends packs in game
-    		final var future = new CompletableFuture<String>().whenComplete((string, _)->{
-    			if(string != null)
-    				con.disconnect(Component.text(string).color(NamedTextColor.RED).append(Component.text("(GameConnection)")));
-    		});
+            final var future = new CompletableFuture<Void>();
+            final Consumer<String> callback = (string)-> {
+                if(string != null)
+                    con.getPlayer().kick(Component.text(string).color(NamedTextColor.RED).append(Component.text(" (GameConnection)")),
+                            Cause.RESOURCE_PACK_REJECTION);
+            };
     		log.warning("DEBUG: " + con.getPlayer().getName() + " send packs using game connection");
     		con.getPlayer().sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
-		    		  .callback(getCallback(future))
+		    		  .callback(getCallback(future, callback, (uuid)->{
+                          for(final var i : infos)
+                              if(i.id().equals(uuid))
+                                  return String.format("%s(#%s)", i.uri(), i.hash());
+                          throw new IllegalStateException();
+                      }))
 		    		  .replace(false)
 		    		  .required(true)
 		    		  .prompt(Component.text(Messages.RESOURCEPACK_PROMPT))
@@ -1255,125 +1270,69 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 		}
     }
     
-    private static ResourcePackCallback getCallback(final CompletableFuture<String> future) {
+    private static ResourcePackCallback getCallback(final CompletableFuture<Void> future, Consumer<String> callback, Function<UUID, String> packName) {
     	return (UUID uuid, ResourcePackStatus status, Audience audience)->{
-//    		IO.print("Status " + status + " " + uuid);
     		switch (status) {
 	    		case INVALID_URL: {
-//	              event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_FAILED_URI_PACK, name)), Cause.RESOURCE_PACK_REJECTION);
-	    			future.complete(Messages.CLIENT_FAILED_URI_PACK);
-	//			log.log(java.util.logging.Level.WARNING, "Player " + event.getPlayer() + " Tried downloading Pack: '" + name + "', but failed due to an invalid URL");
+                    callback.accept(Messages.CLIENT_FAILED_URI_PACK.formatted(packName.apply(uuid)));
+                    future.complete(null);
 	              return;
 	          }
 	          case FAILED_DOWNLOAD: {
-//	              event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_FAILED_DOWNLOAD_PACK, name)), Cause.RESOURCE_PACK_REJECTION);
-	              future.complete(Messages.CLIENT_FAILED_DOWNLOAD_PACK);
-	//			log.log(java.util.logging.Level.WARNING, "Player " + event.getPlayer() + " Tried downloading Pack: '" + name + "', but failed to download");
+                  callback.accept(Messages.CLIENT_FAILED_DOWNLOAD_PACK.formatted(packName.apply(uuid)));
+                  future.complete(null);
 	              return;
 	          }
 	          case FAILED_RELOAD: {
-//	              event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_FAILED_PACK, name)), Cause.RESOURCE_PACK_REJECTION);
-	              future.complete(Messages.CLIENT_FAILED_PACK);
-	//			log.log(java.util.logging.Level.WARNING, "Player " + event.getPlayer() + " Tried downloading Pack: '" + name + "', but failed to reload");
+                  callback.accept(Messages.CLIENT_FAILED_PACK.formatted(packName.apply(uuid)));
+                  future.complete(null);
 	          }
 	          case DISCARDED:
 	          case DECLINED: {
-//	              event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_DECLINED_PACK, event.getStatus())), Cause.RESOURCE_PACK_REJECTION);
-	              future.complete(Messages.CLIENT_DECLINED_PACK);
-//	              semaphore.release();
+                  callback.accept(Messages.CLIENT_DECLINED_PACK.formatted(packName.apply(uuid)));
+                  future.complete(null);
 	              return;
 	          }
 	          case SUCCESSFULLY_LOADED: {
-	        	  future.complete(null);
+                  callback.accept(null);
+                  future.complete(null);
 	              return;
 	          }
 	          case ACCEPTED: {
 	              return;
 	          }
 	          case DOWNLOADED: {
-	              return;
-	          }
+
+              }
 			}
     	};
     }
 
-//    public void setBlockEnable(Player p, final boolean enable) {
-//        var cp = ((CraftPlayer) p);
-//        var con = cp.getHandle().connection.connection.channel;
-//        var pipeline = con.pipeline();
-//        var fc = pipeline.firstContext();
-//        if (fc == null)
-//            return;
-//        fc.executor().execute(() -> {
-//            if (enable) {
-//                if (pipeline.get("input_blocker") == null)
-//                    pipeline.addBefore("packet_handler", "input_blocker", inbound_channelhandler_block);
-//            } else {
-//                if (pipeline.get("input_blocker") != null)
-//                    pipeline.remove(inbound_channelhandler_block);
-//            }
-//        });
-//    }
-
-//    public boolean unlimboPlayer(PlayerCommonConnection pl, tempPlayerDat dat, boolean isquit) {
-////        var dtc = pl.getPersistentDataContainer();
-////        if (dtc.has(LIMBO_DATA_LOCATION)) {
-////            pl.teleport(dtc.get(LIMBO_DATA_LOCATION, LOCATION));
-////            dtc.remove(LIMBO_DATA_LOCATION);
-////        }
-////        if (dtc.has(LIMBO_DATA_VELOCITY)) {
-////            pl.setVelocity(dtc.get(LIMBO_DATA_VELOCITY, VECTOR));
-////            dtc.remove(LIMBO_DATA_VELOCITY);
-////        }
-////        if (dtc.has(LIMBO_DATA_GAMEMODE)) {
-////            pl.setGameMode(dtc.get(LIMBO_DATA_GAMEMODE, GAMEMODE));
-////            dtc.remove(LIMBO_DATA_GAMEMODE);
-////        }
-////        if (dtc.has(LIMBO_DATA_INVISIBLE)) {
-////            pl.setInvisible(dtc.get(LIMBO_DATA_INVISIBLE, PersistentDataType.BOOLEAN));
-////            dtc.remove(LIMBO_DATA_INVISIBLE);
-////        }
-////        setBlockEnable(pl, false);
-//        if (dat != null) {
-//            pl.playerListName(dat.titlt);
-//            if (dat.joinMessage != null && !isquit)
-//                Bukkit.broadcast(dat.joinMessage);
+//    //Sends an information message to the (maybe not present) velocity proxy, telling what player will need to access what packs
+//    //The sent byte array will have following format:
+//    //[byte java_resourcepacks_count]+[java_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
+//    //+[byte bedrock_resourcepacks_count]+[bedrock_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
+//    //(if includeMapping=true)+[bedrock_packs_MAP]
+//    public void updateVelocityResourcepacks(PlayerCommonConnection p, boolean includeMapping) {
+//        var a = RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE * (java_infos.length + bedrock_infos.length);
+//        byte[] res = new byte[2 + a + (includeMapping ? bedrock_packs_MAP.length : 0)];
+//        int cntr = 0;
+//        res[0] = (byte) (java_infos.length);
+//        cntr++;
+//        for (RessourcepackInfoWrap javaInfo : java_infos) {
+//            System.arraycopy(javaInfo.getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+//            cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
 //        }
-//        return loadingPlayers.remove(pl) != null;
+//        res[cntr] = (byte) (bedrock_infos.length);
+//        cntr++;
+//        for (RessourcepackInfoWrap bedrockInfo : bedrock_infos) {
+//            System.arraycopy(bedrockInfo.getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+//            cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
+//        }
+//        if (includeMapping)
+//            System.arraycopy(bedrock_packs_MAP, 0, res, cntr, bedrock_packs_MAP.length);
+//        p.sendPluginMessage(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER, res);
 //    }
-
-//    public void updatePackStatus(Player pl, tempPlayerDat amount) {
-//        if (amount == null)
-//            return;
-//        float brightness = (float) amount.rp[0] / java_infos.length;
-//        pl.playerListName(pl.name().color(TextColor.color(1 - brightness, brightness, 0.5f)));
-//    }
-
-    //Sends an information message to the (maybe not present) velocity proxy, telling what player will need to access what packs
-    //The sent byte array will have following format:
-    //[byte java_resourcepacks_count]+[java_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
-    //+[byte bedrock_resourcepacks_count]+[bedrock_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
-    //(if includeMapping=true)+[bedrock_packs_MAP]
-    public void updateVelocityResourcepacks(PlayerCommonConnection p, boolean includeMapping) {
-        var a = RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE * (java_infos.length + bedrock_infos.length);
-        byte[] res = new byte[2 + a + (includeMapping ? bedrock_packs_MAP.length : 0)];
-        int cntr = 0;
-        res[0] = (byte) (java_infos.length);
-        cntr++;
-        for (RessourcepackInfoWrap javaInfo : java_infos) {
-            System.arraycopy(javaInfo.getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
-            cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
-        }
-        res[cntr] = (byte) (bedrock_infos.length);
-        cntr++;
-        for (RessourcepackInfoWrap bedrockInfo : bedrock_infos) {
-            System.arraycopy(bedrockInfo.getMatchr().getBytes(), 0, res, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
-            cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
-        }
-        if (includeMapping)
-            System.arraycopy(bedrock_packs_MAP, 0, res, cntr, bedrock_packs_MAP.length);
-        p.sendPluginMessage(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER, res);
-    }
 
     @EventHandler(ignoreCancelled = true)
     public void onWorldLoadEvent(WorldLoadEvent event) {
@@ -1472,7 +1431,6 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     }
 
     //PrepareResultEvent is never called?!?
-//	boolean onPrepareItemCraftEvent_c = false;
     @EventHandler(ignoreCancelled = true)
     public void onPrepareItemCraftEvent(PrepareItemCraftEvent event) { //TODO see if this causes any bugs....
         if (!isManagerEnabled())
@@ -1552,7 +1510,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         }
     }
 
-    //ITEM FIXING##########################################
+    //CUSTOM ITEM VIEWER##########################################
 
     //Those two are, as for now, all subclasses of InventoryInteractEvent
     @EventHandler(ignoreCancelled = true)
@@ -1568,55 +1526,51 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         sites.handleClick(event);
     }
 
-    @EventHandler(ignoreCancelled = true)
-    public void onPlayerDropItemEvent(PlayerDropItemEvent event) {
-        if (!isManagerEnabled())
-            return;
-        var p = event.getItemDrop().getItemStack();
-        ItemStack a = fixItem(p, event.getPlayer());
-        if (!a.equals(p))
-            event.getItemDrop().setItemStack(a);
-    }
+    //ITEM FIXING##########################################
 
-    @EventHandler(ignoreCancelled = true)
-    public void onPlayerInteractEvent(PlayerInteractEvent event) {
-        if (!isManagerEnabled())
-            return;
-        var p = event.getPlayer().getEquipment().getItemInMainHand();
-        ItemStack s = fixItem(p, event.getPlayer());
-        if (!s.equals(p))
-            event.getPlayer().getEquipment().setItemInMainHand(s);
+//    @EventHandler(ignoreCancelled = true)
+//    public void onPlayerDropItemEvent(PlayerDropItemEvent event) {
+//        if (!isManagerEnabled())
+//            return;
+//        var p = event.getItemDrop().getItemStack();
+//        ItemStack a = fixItem(p, event.getPlayer());
+//        if (!a.equals(p))
+//            event.getItemDrop().setItemStack(a);
+//    }
 
-    }
+//    @EventHandler(ignoreCancelled = true)
+//    public void onPlayerInteractEvent(PlayerInteractEvent event) {
+//        if (!isManagerEnabled())
+//            return;
+//        var p = event.getPlayer().getEquipment().getItemInMainHand();
+//        ItemStack s = fixItem(p, event.getPlayer());
+//        if (!s.equals(p))
+//            event.getPlayer().getEquipment().setItemInMainHand(s);
+//
+//    }
+//
+//    @EventHandler(ignoreCancelled = true)
+//    public void onPlayerInventorySlotChangeEvent(PlayerInventorySlotChangeEvent event) {
+//        if (!isManagerEnabled())
+//            return;
+//        //		event.getPlayer().sendMessage(Component.text("test"));
+//        var p = event.getNewItemStack();
+//        ItemStack a = fixItem(p, event.getPlayer());
+//        if (!a.equals(p))
+//            event.getPlayer().getInventory().setItem(event.getSlot(), a);
+//    }
+//
+//    @EventHandler(ignoreCancelled = true)
+//    public void onPlayerItemHeldEvent(PlayerItemHeldEvent event) {
+//        if (!isManagerEnabled())
+//            return;
+//        ItemStack c = event.getPlayer().getInventory().getItem(event.getNewSlot());
+//        ItemStack a = fixItem(c, event.getPlayer());
+//        if (a != c)
+//            event.getPlayer().getInventory().setItem(event.getNewSlot(), a);
+//    }
 
-    @EventHandler(ignoreCancelled = true)
-    public void onPlayerInventorySlotChangeEvent(PlayerInventorySlotChangeEvent event) {
-        if (!isManagerEnabled())
-            return;
-        //		event.getPlayer().sendMessage(Component.text("test"));
-        var p = event.getNewItemStack();
-        ItemStack a = fixItem(p, event.getPlayer());
-        if (!a.equals(p))
-            event.getPlayer().getInventory().setItem(event.getSlot(), a);
-    }
-
-    //	@EventHandler
-//	public void onPlayerItemDamageEvent(PlayerItemDamageEvent event) {
-//		if(!isManagerEnabled())
-//			return;
-//		if (item_container.isItemIngredient(event.getItem())) {
-//			event.setCancelled(true);
-//		}
-//	}
-    @EventHandler(ignoreCancelled = true)
-    public void onPlayerItemHeldEvent(PlayerItemHeldEvent event) {
-        if (!isManagerEnabled())
-            return;
-        ItemStack c = event.getPlayer().getInventory().getItem(event.getNewSlot());
-        ItemStack a = fixItem(c, event.getPlayer());
-        if (a != c)
-            event.getPlayer().getInventory().setItem(event.getNewSlot(), a);
-    }
+    //RESOURCEPACK SENDING##############################################
 
     //Old-school join event
 //  @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -1630,101 +1584,23 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //      event.joinMessage(null);
 //  }
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onPlayerConnectionInitialConfigureEvent(PlayerConnectionInitialConfigureEvent event) {
+    public void onAsyncPlayerConnectionConfigureEvent(AsyncPlayerConnectionConfigureEvent event) {
         if (!isManagerEnabled())
             return;
         final var connection = event.getConnection();
-        sendRessourcePacksToPlayer(connection, null);
+        if(GEYSER_UTILS != null) //Do not send resourcepacks if geyser is locally installed.
+            if(GEYSER_UTILS.isGeyserPlayer(connection))
+                return;
+        sendRessourcePacksToPlayer(connection, true);
     }
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onPlayerJoinEvent(PlayerJoinEvent event) {
 	    if (!isManagerEnabled())
 	        return;
-	    if(isBedrockPlayer(event.getPlayer().getConnection()))
-	    	Bukkit.getScheduler().runTaskLater(that, () -> GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(event.getPlayer(), Bukkit.getPort(), bedrock_infos), 1);
+//	    if(isBedrockPlayer(event.getPlayer().getConnection()))
+//	    	Bukkit.getScheduler().runTaskLater(that, () -> GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(event.getPlayer(), Bukkit.getPort(), bedrock_infos), 1);
 	}
-  
-//    @EventHandler(ignoreCancelled = true)
-//    public void onPlayerQuitEvent(PlayerQuitEvent event) {
-//        if (!isManagerEnabled())
-//            return;
-//        var d = loadingPlayers.get(event.getPlayer());
-//        if (isBedrockPlayer(event.getPlayer().getConnection())) {//Bedrock players get unlimboed by connecting a second time
-//            if (d != null) //Block quit message if quitting while loading packs
-//                event.quitMessage(null);
-//            return;
-//        }
-//        else if (unlimboPlayer(event.getPlayer(), d, true)) //Java players get unlimboed on quit.
-//            event.quitMessage(null);
-//    }
-
-//    @EventHandler(ignoreCancelled = true)
-//    public void onPlayerResourcePackStatusEvent(PlayerResourcePackStatusEvent event) {
-//        if (!isManagerEnabled())
-//            return;
-//        if (isBedrockPlayer(event.getPlayer().getConnection())) {
-//            return;
-//        }
-//        var indx = loadingPlayers.get(event.getPlayer());
-//        if (indx == null)
-//            return;
-//        String name = getPackName(event.getID(), getHost(event.getPlayer().getConnection()));
-//        switch (event.getStatus()) {
-//            case INVALID_URL: {
-//                event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_FAILED_URI_PACK, name)), Cause.RESOURCE_PACK_REJECTION);
-////			log.log(java.util.logging.Level.WARNING, "Player " + event.getPlayer() + " Tried downloading Pack: '" + name + "', but failed due to an invalid URL");
-//                return;
-//            }
-//            case FAILED_DOWNLOAD: {
-//                event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_FAILED_DOWNLOAD_PACK, name)), Cause.RESOURCE_PACK_REJECTION);
-////			log.log(java.util.logging.Level.WARNING, "Player " + event.getPlayer() + " Tried downloading Pack: '" + name + "', but failed to download");
-//                return;
-//            }
-//            case FAILED_RELOAD: {
-//                event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_FAILED_PACK, name)), Cause.RESOURCE_PACK_REJECTION);
-////			log.log(java.util.logging.Level.WARNING, "Player " + event.getPlayer() + " Tried downloading Pack: '" + name + "', but failed to reload");
-//            }
-//            case DISCARDED:
-//            case DECLINED: {
-//                event.getPlayer().kick(Component.text(String.format(Messages.CLIENT_DECLINED_PACK, event.getStatus())), Cause.RESOURCE_PACK_REJECTION);
-//                return;
-//            }
-//            case SUCCESSFULLY_LOADED: {
-////                indx.rp--;
-////                if (indx.rp == 0)
-////                    unlimboPlayer(event.getPlayer(), indx, false);
-////                else
-////                    updatePackStatus(event.getPlayer(), indx);
-//                return;
-//            }
-//            case ACCEPTED: {
-//                return;
-//            }
-//            case DOWNLOADED: {
-//                return;
-//            }
-//        }
-//    }
-
-    @Sharable
-//    public static class ChannelInboundHandlerAdapter_BLOCK extends ChannelInboundHandlerAdapter {
-//        @Override
-//        public void channelRead(io.netty.channel.ChannelHandlerContext ctx, Object msg) throws Exception {
-//            switch (msg) {
-//                case ServerboundResourcePackPacket _:
-//                case ServerboundClientTickEndPacket _:
-//                case ServerboundKeepAlivePacket _:
-//                    super.channelRead(ctx, msg);
-//                    return;
-//                default:
-//                    break;
-//            }
-//            ReferenceCountUtil.release(msg);
-//        }
-//
-//        ;
-//    }
 
     public static class Messages {
     	//TODO remove system messages (eg. UNREGISTERED_NETTY_HANDLER)

@@ -35,7 +35,7 @@ public class RessourcepackInfoWrap {
 
     public ResourcePackInfo toRessourcepackInfo(String host) {
         final URI uri = URI.create(String.format("http://%s/%s", host, matchr));
-        return ResourcePackInfo.resourcePackInfo(id, uri, host);
+        return ResourcePackInfo.resourcePackInfo(id, uri, hash);
     }
 
     public String getMatchr() {

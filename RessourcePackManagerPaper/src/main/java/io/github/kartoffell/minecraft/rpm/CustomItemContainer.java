@@ -1,6 +1,5 @@
 package io.github.kartoffell.minecraft.rpm;
 
-import io.github.kartoffell.minecraft.rpm.CustomItem.CUSTOM_ITEM_TYPE;
 import io.github.kartoffell.minecraft.rpm.PackLoader.ParseError;
 import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import io.papermc.paper.datacomponent.DataComponentType;
@@ -118,13 +117,13 @@ public class CustomItemContainer {
         };
     }
 
-    public void applyUpdateFixer(ItemStack i/*, boolean lock*/) {
-        ItemMeta im = i.getItemMeta();
-        PersistentDataContainer c2 = im.getPersistentDataContainer();
-        c2.set(updateFixerKey, PersistentDataType.SHORT, currentSessionUpdateFixerUUID);
-//		im.getPersistentDataContainer().set(lockedKey, PersistentDataType.BOOLEAN, lock);
-        i.setItemMeta(im);
-    }
+//    public void applyUpdateFixer(ItemStack i/*, boolean lock*/) {
+//        ItemMeta im = i.getItemMeta();
+//        PersistentDataContainer c2 = im.getPersistentDataContainer();
+//        c2.set(updateFixerKey, PersistentDataType.SHORT, currentSessionUpdateFixerUUID);
+////		im.getPersistentDataContainer().set(lockedKey, PersistentDataType.BOOLEAN, lock);
+//        i.setItemMeta(im);
+//    }
 
     //	public boolean isLocked(ItemStack item) {
 //	    if (item == null || !item.hasItemMeta()) return false;
@@ -132,25 +131,25 @@ public class CustomItemContainer {
 //	        .get(lockedKey, PersistentDataType.BOOLEAN);
 //	    return locked != null && locked;
 //	}
-    public boolean isItemUptoDate(ItemStack i) {
-        ItemMeta im = i.getItemMeta();
-        PersistentDataContainer c2 = im.getPersistentDataContainer();
-        if (!c2.has(updateFixerKey))
-            return false;
-        if (c2.get(updateFixerKey, PersistentDataType.SHORT) != currentSessionUpdateFixerUUID)
-            return false;
-        return true;
-    }
+//    public boolean isItemUptoDate(ItemStack i) {
+//        ItemMeta im = i.getItemMeta();
+//        PersistentDataContainer c2 = im.getPersistentDataContainer();
+//        if (!c2.has(updateFixerKey))
+//            return false;
+//        if (c2.get(updateFixerKey, PersistentDataType.SHORT) != currentSessionUpdateFixerUUID)
+//            return false;
+//        return true;
+//    }
 
-    @Deprecated
-    public boolean isItemIngredient(ItemStack i) {
-        if (i == null)
-            return false;
-        var ci = getCustomItem(i);
-        if (ci == null)
-            return false;
-        return ci.getCIType() == CUSTOM_ITEM_TYPE.INGREDIENT;
-    }
+//    @Deprecated
+//    public boolean isItemIngredient(ItemStack i) {
+//        if (i == null)
+//            return false;
+//        var ci = getCustomItem(i);
+//        if (ci == null)
+//            return false;
+//        return ci.getCIType() == CUSTOM_ITEM_TYPE.INGREDIENT;
+//    }
 
     public boolean isBlocker(ItemStack i) {
         ItemMeta im = i.getItemMeta();
@@ -228,7 +227,7 @@ public class CustomItemContainer {
 //     * @throws error when not found.
 //     */
     @Deprecated
-    public ItemStack getItemByNameReq(String name, String dnamespace, CUSTOM_ITEM_TYPE require, boolean dummy) {
+    public ItemStack getItemByNameReq(String name, String dnamespace, boolean dummy) {
         ItemStack result = null;
         NamespacedKey nsk = NamespacedKey.fromString(name);
         if (nsk == null)
@@ -243,8 +242,8 @@ public class CustomItemContainer {
             if (m == null) { //if not found, it might be a pack-local resource.
                 CustomItem ci = parsedItems.get(new NamespacedKey(dnamespace, nsk.getKey()));
                 if (ci != null) {
-                    if (ci.getCIType() != require && require != null)
-                        throw new IllegalArgumentException("Custom Item " + ci.getDataName() + " is defined as a " + ci.getCIType() + ", but a " + require + " is required here!");
+//                    if (ci.getCIType() != require && require != null)
+//                        throw new IllegalArgumentException("Custom Item " + ci.getDataName() + " is defined as a " + ci.getCIType() + ", but a " + require + " is required here!");
                     ci.checkInvalidity();
                     result = dummy ? ci.generateDummyItem() : ci.getItem();
                     break c;
@@ -256,8 +255,8 @@ public class CustomItemContainer {
             CustomItem ci = parsedItems.get(nsk);
             if (ci == null)
                 throw new IllegalArgumentException("No custom item '" + name + "' found!");
-            if (ci.getCIType() != require && require != null)
-                throw new IllegalArgumentException("Custom Item " + ci.getDataName() + " is defined as a " + ci.getCIType() + ", but a " + require + " is required here!");
+//            if (ci.getCIType() != require && require != null)
+//                throw new IllegalArgumentException("Custom Item " + ci.getDataName() + " is defined as a " + ci.getCIType() + ", but a " + require + " is required here!");
             ci.checkInvalidity();
             result = dummy ? ci.generateDummyItem() : ci.getItem();
         }
@@ -273,7 +272,7 @@ public class CustomItemContainer {
 //     * @throws error when not found.
 //     */
     public ItemStack getItemByName(String name, String dnamespace) {
-        return getItemByNameReq(name, dnamespace, null, false);
+        return getItemByNameReq(name, dnamespace, false);
     }
 
 //    /**
@@ -285,7 +284,7 @@ public class CustomItemContainer {
 //     * @throws error when not found.
 //     */
     public ItemStack getItemByNameDummy(String name, String dnamespace) {
-        return getItemByNameReq(name, dnamespace, null, true);
+        return getItemByNameReq(name, dnamespace, true);
     }
 
     public CustomItem getCustomItemByNameOrNull(NamespacedKey nsk) {
@@ -310,8 +309,7 @@ public class CustomItemContainer {
         Map<NamespacedKey, CustomRecipeData> r = new HashMap<>();
         parsedItems.forEach((_, b) -> { //New random-value indexing
             var re = b.getRecipes();
-            for (int i = 0; i < re.length; i++)
-                r.put(re[i].key(), re[i]);
+            for (CustomRecipeData customRecipeData : re) r.put(customRecipeData.key(), customRecipeData);
         });
         this.recipes = Collections.unmodifiableMap(r);
     }

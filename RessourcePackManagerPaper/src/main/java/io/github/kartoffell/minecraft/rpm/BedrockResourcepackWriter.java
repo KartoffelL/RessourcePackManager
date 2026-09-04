@@ -2,7 +2,9 @@ package io.github.kartoffell.minecraft.rpm;
 
 import com.google.common.io.Files;
 import com.google.gson.*;
+import org.bukkit.NamespacedKey;
 
+import javax.xml.stream.events.Namespace;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -92,15 +94,72 @@ public class BedrockResourcepackWriter {
         return true;
     }
 
-    public void addCustomItemTexture(int index, String name, byte[] png) throws IOException {
+    public void addCustomItemTexture(int index, NamespacedKey name, byte[] png) throws IOException {
         JsonObject sitem = new JsonObject();
         JsonArray textures = new JsonArray();
-        textures.add("textures/items/" + name);
+        textures.add("textures/items/" + name.namespace()+"/"+name.getKey());
         sitem.add("textures", textures);
-        texture_data.add(name, sitem);
-        zos.putNextEntry(new ZipEntry("textures/items/" + name + ".png"));
+        texture_data.add(name.toString(), sitem);
+        zos.putNextEntry(new ZipEntry("textures/items/" + name.namespace() + "/" + name.getKey() + ".png"));
         zos.write(png);
         zos.closeEntry();
+    }
+
+    public void addCustomArmor(NamespacedKey key, byte[] data) throws IOException {
+        //key.getNamespace() is the pack namespace, key.getKey() returns %s-%s (eg. rube-humanoid) where the second %s is a valid java slot.
+        final var bedr = bedrockArmorName(key);
+        if(bedr == null)
+            return;
+        zos.putNextEntry(new ZipEntry("textures/models/equipment/%s/%s.png".formatted(key.getNamespace(), key.getKey())));
+        zos.write(data);
+        zos.closeEntry();
+
+
+        zos.putNextEntry(new ZipEntry("attachables/%s_%s.json"
+                .formatted(key.namespace(), bedr)));
+        zos.write("""
+        {
+          "format_version": "1.10.0",
+          "minecraft:attachable": {
+            "description": {
+              "identifier": "%s:%s",
+              "materials": {
+                "default": "armor"
+              },
+              "textures": {
+                "default": "textures/entity/equipment/%s/%s"
+              },
+              "geometry": {
+                "default": "geometry.humanoid.armor"
+              },
+              "render_controllers": [
+                "controller.render.armor"
+              ]
+            }
+          }
+        }
+        """.formatted(
+                key.namespace(),
+                bedr,
+                key.namespace(),
+                bedr
+        ).getBytes());
+        zos.closeEntry();
+    }
+
+    //TODO add support for more equipments
+    private static String bedrockArmorName(NamespacedKey key) {
+        String name = key.getKey();
+
+        if (name.endsWith("-humanoid")) {
+            return name.substring(0, name.length() - "-humanoid".length());
+        }
+
+        if (name.endsWith("-humanoid_leggings")) {
+            return name.substring(0, name.length() - "-humanoid_leggings".length())
+                    + "_leggings";
+        }
+        return null;
     }
 
     public void close() throws IOException {

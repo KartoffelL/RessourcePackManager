@@ -2,7 +2,9 @@ package io.github.kartoffell.minecraft.rpm;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,7 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
+import com.velocitypowered.api.event.player.ServerResourcePackSendEvent;
 import org.slf4j.Logger;
 
 import com.google.common.collect.Multimap;
@@ -27,7 +31,6 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
-import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.network.ConnectionManager;
 import com.velocitypowered.proxy.network.Endpoint;
@@ -51,6 +54,7 @@ public class Main extends Listener {
 		 * In seconds
 		 */
 		public double DOWNLOAD_TIME_PER_KB = RessourcepackConnectionUtil.DOWNLOAD_TIME_PER_KB; //Additional download time per kb
+
 		/**
 		 * true to host resourcepacks using the netty server
 		 */
@@ -94,15 +98,33 @@ public class Main extends Listener {
 	public final Logger logger;
 
 	/**
+	 * Accesspoint to geyser
+	 */
+	GeyserConnectionUtilsImpl GEYSER_UTILS;
+
+
+	public record cachedResourcepack(ByteBuffer data, long startTimeMilli) {
+		cachedResourcepack(ByteBuffer data) {
+			this(data, System.currentTimeMillis());
+		}
+	}
+	/**
 	 * A cache of all resourcepacks. This cache currently never gets cleared.
 	 */
-	public final Map<String, ByteBuffer> RESOURCEPACK_CACHE = new ConcurrentHashMap<>();
+	public final Map<String, cachedResourcepack> RESOURCEPACK_CACHE = new ConcurrentHashMap<>();
 
-	/**
-	 * A Map of valid resourcepacks. When a player connects to a backend-server, it sends a list of randomly generated
-	 * pack names that shall be assigned to that backend.
-	 */
-	public final Map<String, RegisteredServer> PENDING_RESOURCEPACKS = new ConcurrentHashMap<>();
+//	/**
+//	 * A Map of valid resourcepacks. When a player connects to a backend-server, it sends a list of randomly generated
+//	 * pack names that shall be assigned to that backend.
+//	 */
+//	public final Map<String, RegisteredServer> PENDING_RESOURCEPACKS = new ConcurrentHashMap<>();
+
+	public record allowedDownloadRedirect(ServerConnection connection, long startTimeMilli) {
+		allowedDownloadRedirect(ServerConnection connection) {
+			this(connection, System.currentTimeMillis());
+		}
+	}
+	public final Map<String, allowedDownloadRedirect> TEMP_ALLOWED_REDIRECTS = new ConcurrentHashMap<>();
 
 	public final ProxyServer server;
 	/**
@@ -167,6 +189,29 @@ public class Main extends Listener {
 			RessourcepackConnectionUtil.BASE_DOWNLOAD_TIME = config.BASE_DOWNLOAD_TIME;
 			RessourcepackConnectionUtil.DOWNLOAD_TIME_PER_KB = config.DOWNLOAD_TIME_PER_KB;
 		}
+		if(config.HOST_RESOURCEPACKS)
+			logger.info("Allowing resourcepack file download redirects");
+		else
+			logger.info("Disabled resourcepack file download redirects");
+	}
+
+	public void periodicCacheClear() {
+		{	//Removes TEMP_ALLOWED_REDIRECTS that are older than 20s!
+			List<String> toRemove = new ArrayList<>();
+			TEMP_ALLOWED_REDIRECTS.forEach((a, b)->{
+				if(System.currentTimeMillis()-b.startTimeMilli > 20_000)
+					toRemove.add(a);
+			});
+			toRemove.forEach(TEMP_ALLOWED_REDIRECTS::remove);
+		}
+		{	//Removes TEMP_ALLOWED_REDIRECTS that are older than 2mins!
+			List<String> toRemove = new ArrayList<>();
+			RESOURCEPACK_CACHE.forEach((a, b)->{
+				if(System.currentTimeMillis()-b.startTimeMilli > 60_000*2)
+					toRemove.add(a);
+			});
+			toRemove.forEach(RESOURCEPACK_CACHE::remove);
+		}
 	}
 
 	@Subscribe
@@ -184,14 +229,16 @@ public class Main extends Listener {
 				if(!serverChannels.contains(c)) {
 					serverChannels.add(c);
 					var p = c.pipeline();
-					p.addFirst(RessourcepackConnectionUtil.HANDLER_NAME, new RessourcepackConnectionUtil((a)->{
-						var server = PENDING_RESOURCEPACKS.get(a);
+					//Add an HTML-catcher at the first of the pipeline.
+					p.addFirst(RessourcepackConnectionUtil.HANDLER_NAME, new RessourcepackConnectionUtil((name)->{
+						var server = TEMP_ALLOWED_REDIRECTS.get(name);
 						if(server == null) {
 							return null;
 						}
-						var address = server.getServerInfo().getAddress();
-						final var uri_string = String.format("http://%s:%s/%s", address.getHostString(), address.getPort(), a);
-						if(!RESOURCEPACK_CACHE.containsKey(a)) {	//Start virtual thread for download
+						//If pack is not in cache, download it from backend server first.
+						if(!RESOURCEPACK_CACHE.containsKey(name)) {
+							var address = server.connection.getServerInfo().getAddress();
+							final var uri_string = String.format("http://%s:%s/%s", address.getHostString(), address.getPort(), name);
 							try { //Download pack from backend server to proxy. We use an insecure connection.
 								var url = new URI(uri_string).toURL();
 								var connection = url.openConnection();
@@ -200,19 +247,45 @@ public class Main extends Listener {
 								logger.info(String.format(messages.DOWNLOADING_PACK, url, length));
 								var file = stream.readNBytes(length); //Read length bytes.
 								stream.close();
-								RESOURCEPACK_CACHE.put(a, ByteBuffer.wrap(file));
-								uri_string.notify();
+								RESOURCEPACK_CACHE.put(name, new cachedResourcepack(ByteBuffer.wrap(file)));
 							} catch (Exception e) {
 								logger.warn(String.format(messages.FAILED_INTERNAL_PACK_DOWNLOAD, e));
 							}
 						}
-						return RESOURCEPACK_CACHE.get(a);
+						return RESOURCEPACK_CACHE.get(name).data;
 					}));
 					
 				}
 			}
 		});
 	}
+
+	//Assume this event is fired for each resourcepack
+	@Subscribe
+	public void onServerResourcePackSendEvent(ServerResourcePackSendEvent event) {
+		final var info = event.getReceivedResourcePack();
+		final var connection = event.getServerConnection();
+		final URL url;
+		try {
+			url = URI.create(info.getUrl()).toURL();
+		} catch (MalformedURLException e) {
+			logger.warn("Server " + event.getServerConnection().getServerInfo() + " sent invalid URL in resourcepack send event: " + info.getUrl());
+			return;
+		}
+		final var host = connection.getPlayer().getVirtualHost()
+				.orElseThrow(()->new IllegalArgumentException(String.format("Player %s does not have virtual host!", connection.getPlayer())));
+		logger.info("Got rp request: " + host + " " + url);
+		logger.info(host.getPort() + " -> " + url.getPort());
+		logger.info(host.getHostString() + " -> " + url.getHost());
+		if(host.getPort() != url.getPort())
+			return;
+		if(!host.getHostString().equals(url.getHost()))
+			return;
+		//Now we know for sure that the rp in question is a self-hosted one!
+		final var str = url.getFile();
+		TEMP_ALLOWED_REDIRECTS.put(str.startsWith("/") ? str.substring(1) : str, new allowedDownloadRedirect(connection));
+	}
+
 
 
 	//Plugin messages are received from a backend to send resource pack names and geyser bedrock mappings.
@@ -221,53 +294,53 @@ public class Main extends Listener {
 	//(if includeMapping=true)+[bedrock_packs_MAP]
 	@Subscribe
 	public void onPluginMessageFromBackend(PluginMessageEvent event) {
-		if (!IDENTIFIER.equals(event.getIdentifier())) {
-			return;
-		}
-		// only attempt parsing the data if the source is a backend server
-		if (!(event.getSource() instanceof ServerConnection connection)) {
-			return;
-		}
-		event.setResult(PluginMessageEvent.ForwardResult.handled());
-		var owner = connection.getServer();
-		{ //Remove all old entries of that server
-			List<String> toRemove = new ArrayList<>();
-			PENDING_RESOURCEPACKS.forEach((a, b)->{
-				if(b == owner) {
-					toRemove.add(a);
-				}
-			});
-			for(var d : toRemove) {
-				PENDING_RESOURCEPACKS.remove(d);
-			}
-		}
-		//Decode data
-		var data = event.getData();
-		int cntr = 0;
-		int amount = Byte.toUnsignedInt(data[cntr]);
-		cntr++;
-//		String[] java_resourcepacks = new String[amount];
-		for(int i = 0; i < amount; i++) { //Add new entries
-			var st = new String(data, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
-			PENDING_RESOURCEPACKS.put(st, owner);
-//			java_resourcepacks[i] = st;
-			cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
-		}
-		amount = Byte.toUnsignedInt(data[cntr]);
-		cntr++;
-		String[] bedrock_resourcepacks = new String[amount];
-		for(int i = 0; i < amount; i++) { //Add new entries
-			var st = new String(data, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
-			PENDING_RESOURCEPACKS.put(st, owner);
-			bedrock_resourcepacks[i] = st;
-			cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
-		}
-		boolean includeMappings = cntr != data.length;
-		if(includeMappings) {
-			GeyserConnectionUtils.injectMappings(data, cntr);
-		}
-		//Does nothing if the player is not a bedrock player
-		GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(connection.getPlayer(), server.getBoundAddress().getPort(), bedrock_resourcepacks);
+//		if (!IDENTIFIER.equals(event.getIdentifier())) {
+//			return;
+//		}
+//		// only attempt parsing the data if the source is a backend server
+//		if (!(event.getSource() instanceof ServerConnection connection)) {
+//			return;
+//		}
+//		event.setResult(PluginMessageEvent.ForwardResult.handled());
+//		var owner = connection.getServer();
+//		{ //Remove all old entries of that server
+//			List<String> toRemove = new ArrayList<>();
+//			PENDING_RESOURCEPACKS.forEach((a, b)->{
+//				if(b == owner) {
+//					toRemove.add(a);
+//				}
+//			});
+//			for(var d : toRemove) {
+//				PENDING_RESOURCEPACKS.remove(d);
+//			}
+//		}
+//		//Decode data
+//		var data = event.getData();
+//		int cntr = 0;
+//		int amount = Byte.toUnsignedInt(data[cntr]);
+//		cntr++;
+////		String[] java_resourcepacks = new String[amount];
+//		for(int i = 0; i < amount; i++) { //Add new entries
+//			var st = new String(data, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+//			PENDING_RESOURCEPACKS.put(st, owner);
+////			java_resourcepacks[i] = st;
+//			cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
+//		}
+//		amount = Byte.toUnsignedInt(data[cntr]);
+//		cntr++;
+//		String[] bedrock_resourcepacks = new String[amount];
+//		for(int i = 0; i < amount; i++) { //Add new entries
+//			var st = new String(data, cntr, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+//			PENDING_RESOURCEPACKS.put(st, owner);
+//			bedrock_resourcepacks[i] = st;
+//			cntr += RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE;
+//		}
+//		boolean includeMappings = cntr != data.length;
+//		if(includeMappings) {
+//			GeyserConnectionUtils.injectMappings(data, cntr);
+//		}
+//		//Does nothing if the player is not a bedrock player
+//		GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(connection.getPlayer(), server.getBoundAddress().getPort(), bedrock_resourcepacks);
 	}
 
 
@@ -278,7 +351,11 @@ public class Main extends Listener {
 		// Do some operation demanding access to the Velocity API here.
 		// For instance, we could register an event:
 		server.getChannelRegistrar().register(IDENTIFIER);
-		GeyserConnectionUtils.init(true, this);
+		if(GeyserConnectionUtils.check())
+			GEYSER_UTILS = new GeyserConnectionUtilsImpl();
+		server.getScheduler().buildTask(this, this::periodicCacheClear)
+				.repeat(10, TimeUnit.SECONDS)
+				.schedule();
 		logger.info(String.format(messages.PLUGIN_LOADED));
 	}
 

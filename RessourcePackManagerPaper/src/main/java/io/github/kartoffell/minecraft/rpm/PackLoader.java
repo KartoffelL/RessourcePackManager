@@ -10,6 +10,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.checkerframework.checker.units.qual.N;
 
 import java.io.File;
 import java.io.FilenameFilter;
@@ -163,7 +164,7 @@ public class PackLoader {
                     continue outr;
                 }
             }
-            armor_container.getArmors().add(Map.entry(namespace + "/" + name, pacc.getData(s)));
+            armor_container.getArmors().add(Map.entry(new NamespacedKey(namespace, name), pacc.getData(s)));
         }
     }
 

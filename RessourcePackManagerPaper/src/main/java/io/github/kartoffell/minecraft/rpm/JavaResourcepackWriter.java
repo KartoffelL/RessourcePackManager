@@ -3,8 +3,12 @@ package io.github.kartoffell.minecraft.rpm;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.kyori.adventure.key.Namespaced;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 
+import javax.naming.Name;
+import javax.xml.stream.events.Namespace;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -13,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -23,8 +28,8 @@ public class JavaResourcepackWriter {
     private ZipOutputStream zos;
     //	private HashMap<Material, JsonObject> itms = new HashMap<>();
 //	private HashMap<Material, JsonArray> cases = new HashMap<>();
-    private HashMap<String, JsonObject> armor = new HashMap<>();
-    private JsonObject sounds;
+    private HashMap<String, HashMap<String, JsonObject>> armor = new HashMap<>();
+    private HashMap<String, JsonObject> sounds = new HashMap<>();
     private List<CustomBlock.CustomBlockMother> used = new ArrayList<>();
     public JavaResourcepackWriter(File file, byte[] info, byte[] iconPng) throws IOException {
         this.zos = new ZipOutputStream(new FileOutputStream(file));
@@ -53,56 +58,18 @@ public class JavaResourcepackWriter {
     /**
      * modelJson can be null
      *
-     * @param baseItem
-     * @param name
-     * @param png
-     * @param modelJson
-     * @throws IOException
      */
-    public void addCustomItemTexture(Material baseItem, String name, byte[] png, String modelJson, String definitionJson) throws IOException {
-        //Adding entry to itemmodel.json
-//		if(!itms.containsKey(baseItem)) {
-//			JsonObject json = new JsonObject();
-//			itms.put(baseItem, json);
-//			{
-//				JsonObject model = new JsonObject();
-//				{
-//					model.addProperty("type", "select");
-//					model.addProperty("property", "custom_model_data");
-//					JsonObject fallback = new JsonObject(); //Remove fallback >: )
-//					{
-//						fallback.addProperty("type", "model");
-//						fallback.addProperty("model", "item/"+baseItem.getKey().getKey());
-//					}
-//					model.add("fallback", fallback);
-//					JsonArray cases = new JsonArray();
-//					this.cases.put(baseItem, cases);
-//					model.add("cases", cases);
-//				}
-//				json.add("model", model);
-//			}
-//		}
-//		JsonObject cas = new JsonObject();
-//		{
-//			cas.addProperty("when", name);
-//			JsonObject m = new JsonObject();
-//			{
-//				m.addProperty("type", "model");
-//				m.addProperty("model", "item/"+name);
-//			}
-//			cas.add("model", m);
-//		}
-//		this.cases.get(baseItem).add(cas);
+    public void addCustomItemTexture(NamespacedKey key, byte[] png, String modelJson, String definitionJson) throws IOException {
         {
             //Adding model and texture of custom item
-            zos.putNextEntry(new ZipEntry("assets/minecraft/items/" + name + ".json"));
+            zos.putNextEntry(new ZipEntry("assets/%s/items/%s.json".formatted(key.namespace(), key.getKey())));
             if (definitionJson == null) {
                 JsonObject itemModel = new JsonObject();
                 {
                     JsonObject model = new JsonObject();
                     {
                         model.addProperty("type", "model");
-                        model.addProperty("model", "item/" + name);
+                        model.addProperty("model", key.namespace()+":item/" + key.getKey());
                     }
                     itemModel.add("model", model);
                 }
@@ -113,14 +80,14 @@ public class JavaResourcepackWriter {
         }
         {
             //Adding model and texture of custom item
-            zos.putNextEntry(new ZipEntry("assets/minecraft/models/item/" + name + ".json"));
+            zos.putNextEntry(new ZipEntry("assets/%s/models/item/%s.json".formatted(key.namespace(), key.getKey())));
             if (modelJson == null) {
                 JsonObject itemModel = new JsonObject();
                 {
-                    itemModel.addProperty("parent", "item/" + baseItem.getKey().value());
+                    itemModel.addProperty("parent", "item/generated");
                     JsonObject textures = new JsonObject();
                     {
-                        textures.addProperty("layer0", "item/" + name);
+                        textures.addProperty("layer0", key.namespace()+":item/" + key.getKey());
                     }
                     itemModel.add("textures", textures);
                 }
@@ -129,35 +96,38 @@ public class JavaResourcepackWriter {
             zos.write(modelJson.getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        zos.putNextEntry(new ZipEntry("assets/minecraft/textures/item/" + name + ".png"));
+        zos.putNextEntry(new ZipEntry("assets/%s/textures/item/%s.png".formatted(key.namespace(), key.getKey())));
         zos.write(png);
         zos.closeEntry();
     }
 
-    public void addCustomSound(String name, String category, byte[] ogg) throws IOException {
-        if (sounds == null) {
-            sounds = new JsonObject();
+    public void addCustomSound(NamespacedKey key, String category, byte[] ogg) throws IOException {
+        if (!sounds.containsKey(key.namespace())) {
+            sounds.put(key.namespace(), new JsonObject());
         }
-        zos.putNextEntry(new ZipEntry("assets/minecraft/sounds/" + name + ".ogg"));
+        zos.putNextEntry(new ZipEntry("assets/%s/sounds/%s.ogg".formatted(key.namespace(), key.getKey())));
         zos.write(ogg);
         zos.closeEntry();
         JsonObject a = new JsonObject();
-        sounds.add(name, a);
+        sounds.get(key.namespace()).add(key.getKey(), a);
         a.addProperty("category", category);
         JsonArray b = new JsonArray();
-        b.add(name);
-        a.add("sounds", b); //TODO add support for multiple sounds, whatéver that does
+        b.add(key.toString());
+        a.add("sounds", b);
     }
 
-    public void addCustomArmor(String name, byte[] data) throws IOException {
-        String[] d = name.split("-");
+    public void addCustomArmor(NamespacedKey key, byte[] data) throws IOException {
+        if(!armor.containsKey(key.namespace()))
+            armor.put(key.namespace(), new HashMap<>());
+        String[] d = key.getKey().split("-");
         String nam = d[0];
-        zos.putNextEntry(new ZipEntry("assets/minecraft/textures/entity/equipment/" + d[1].toLowerCase() + "/" + nam + ".png"));
+        zos.putNextEntry(new ZipEntry("assets/%s/textures/entity/equipment/".formatted(key.getNamespace()) + d[1].toLowerCase() + "/" + nam + ".png"));
         zos.write(data);
         zos.closeEntry();
-        if (!armor.containsKey(nam))
-            armor.put(nam, new JsonObject());
-        var json = armor.get(nam);
+        final var arra = armor.get(key.namespace());
+        if (!arra.containsKey(nam))
+            arra.put(nam, new JsonObject());
+        var json = arra.get(nam);
         var arr = new JsonArray();
         var element = new JsonObject();
         element.addProperty("texture", nam);
@@ -166,37 +136,37 @@ public class JavaResourcepackWriter {
 
     }
 
-    public int addCustomBlock(String name, byte[] png, String modelJson, CustomBlock.CustomBlockMother mother) throws IOException {
-        //Adding model and texture of custom item
-        zos.putNextEntry(new ZipEntry("assets/minecraft/models/block/" + name + ".json"));
-        if (modelJson == null) {
-            JsonObject itemModel = new JsonObject();
-            {
-                itemModel.addProperty("parent", "minecraft:block/cube_all");
-                JsonObject textures = new JsonObject();
-                {
-                    textures.addProperty("all", "block/" + name);
-                }
-                itemModel.add("textures", textures);
-            }
-            modelJson = itemModel.toString();
-        }
-        zos.write(modelJson.getBytes(StandardCharsets.UTF_8));
-        zos.closeEntry();
-
-        zos.putNextEntry(new ZipEntry("assets/minecraft/textures/block/" + name + ".png"));
-        zos.write(png);
-        zos.closeEntry();
-        {
-            JsonObject jo = new JsonObject();
-            jo.addProperty("model", "minecraft:block/" + name);
-            var i = mother.nextIndex();
-            mother.noteblockVariants.add(mother.getPredicate(i), jo);
-            if (!used.contains(mother))
-                used.add(mother);
-            return i;
-        }
-    }
+//    public int addCustomBlock(String name, byte[] png, String modelJson, CustomBlock.CustomBlockMother mother) throws IOException {
+//        //Adding model and texture of custom item
+//        zos.putNextEntry(new ZipEntry("assets/minecraft/models/block/" + name + ".json"));
+//        if (modelJson == null) {
+//            JsonObject itemModel = new JsonObject();
+//            {
+//                itemModel.addProperty("parent", "minecraft:block/cube_all");
+//                JsonObject textures = new JsonObject();
+//                {
+//                    textures.addProperty("all", "block/" + name);
+//                }
+//                itemModel.add("textures", textures);
+//            }
+//            modelJson = itemModel.toString();
+//        }
+//        zos.write(modelJson.getBytes(StandardCharsets.UTF_8));
+//        zos.closeEntry();
+//
+//        zos.putNextEntry(new ZipEntry("assets/minecraft/textures/block/" + name + ".png"));
+//        zos.write(png);
+//        zos.closeEntry();
+//        {
+//            JsonObject jo = new JsonObject();
+//            jo.addProperty("model", "minecraft:block/" + name);
+//            var i = mother.nextIndex();
+//            mother.noteblockVariants.add(mother.getPredicate(i), jo);
+//            if (!used.contains(mother))
+//                used.add(mother);
+//            return i;
+//        }
+//    }
 
     public void close() throws IOException {
 //		itms.forEach((a, b)-> {
@@ -212,22 +182,24 @@ public class JavaResourcepackWriter {
         zos.putNextEntry(new ZipEntry("info.txt"));
         zos.write(INFO.getBytes(StandardCharsets.UTF_8));
         zos.closeEntry();
-        if (sounds != null) {
-            zos.putNextEntry(new ZipEntry("assets/minecraft/sounds.json"));
-            zos.write(sounds.toString().getBytes(StandardCharsets.UTF_8));
+        for(final var sound : sounds.entrySet()) {
+            zos.putNextEntry(new ZipEntry("assets/%s/sounds.json".formatted(sound.getKey())));
+            zos.write(sound.getValue().toString().getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        for (CustomBlock.CustomBlockMother m : used) {
-            zos.putNextEntry(new ZipEntry("assets/minecraft/blockstates/" + m.getBlockName() + ".json"));
-            zos.write(m.customNoteBlockState.toString().getBytes(StandardCharsets.UTF_8));
-            zos.closeEntry();
-        }
-        for (var d : armor.entrySet()) {
-            zos.putNextEntry(new ZipEntry("assets/minecraft/equipment/" + d.getKey() + ".json"));
-            var json = new JsonObject();
-            json.add("layers", d.getValue());
-            zos.write(json.toString().getBytes(StandardCharsets.UTF_8));
-            zos.closeEntry();
+//        for (CustomBlock.CustomBlockMother m : used) {
+//            zos.putNextEntry(new ZipEntry("assets/minecraft/blockstates/" + m.getBlockName() + ".json"));
+//            zos.write(m.customNoteBlockState.toString().getBytes(StandardCharsets.UTF_8));
+//            zos.closeEntry();
+//        }
+        for (var d2 : armor.entrySet()) {
+            for (Map.Entry<String, JsonObject> d : d2.getValue().entrySet()) {
+                zos.putNextEntry(new ZipEntry("assets/"+d2.getKey()+"/equipment/" + d.getKey() + ".json"));
+                var json = new JsonObject();
+                json.add("layers", d.getValue());
+                zos.write(json.toString().getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
         }
         zos.flush();
         zos.close();

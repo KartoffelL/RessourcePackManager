@@ -16,10 +16,6 @@ tasks.compileJava {
 repositories {
     mavenCentral()
     maven {
-        name = "papermc"
-        url = uri("https://repo.papermc.io/repository/maven-public/")
-    }
-    maven {
         url = uri("https://repo.opencollab.dev/main/")
     }
     maven {
@@ -30,9 +26,9 @@ repositories {
 
 dependencies {
     compileOnly('org.geysermc.geyser:api:2.10.0-SNAPSHOT')
-    compileOnly("io.papermc.paper:paper-api:26.2.build.120-stable")
+//    compileOnly("io.papermc.paper:paper-api:26.2.build.120-stable")
     compileOnly 'io.netty:netty-all:4.2.15.Final'
-    compileOnly 'com.mojang:datafixerupper:8.0.18'
+//    compileOnly 'com.mojang:datafixerupper:8.0.18'
     compileOnly 'org.apache.commons:commons-lang3:3.20.0'
 
 
