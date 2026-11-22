@@ -1,5 +1,2 @@
 To build the velocity version of the manager, the raw velocity server is required.
 For this, download a velocity server, rename it to "velocity.jar" and place it in this folder.
-
-To build the velocity version of the manager, the raw Geyser-velocity jar is required.
-For this, download a Geyser-velocity jar, rename it to "geyser-velocity.jar" and place it in this folder.

@@ -177,7 +177,7 @@ public class BedrockResourcepackWriter {
         zos.close();
     }
 
-    public void addCustomSound(String name, String category, byte[] ogg) throws IOException {
+    public void addCustomSound(NamespacedKey identifier, String name, String category, byte[] ogg) throws IOException {
         String path = "sounds/" + name;
         zos.putNextEntry(new ZipEntry(path + ".ogg"));
         zos.write(ogg);
@@ -188,7 +188,7 @@ public class BedrockResourcepackWriter {
         JsonArray b = new JsonArray();
         b.add(path);
         json.add("sounds", b);
-        sound_definitions.add(name, json);
+        sound_definitions.add(identifier.toString(), json);
     }
 
 }

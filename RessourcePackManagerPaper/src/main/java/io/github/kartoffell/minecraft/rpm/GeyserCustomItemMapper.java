@@ -11,6 +11,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.*;
+import java.util.logging.Logger;
 
 public class GeyserCustomItemMapper {
 
@@ -23,6 +24,9 @@ public class GeyserCustomItemMapper {
         data.rawName = serializer.serialize(bukkit_item.displayName());
         data.allowOffhand = true;
         data.custom_item_identifier = identifier.toString();
+        if(data.custom_item_identifier.startsWith("minecraft:")) {
+            throw new IllegalArgumentException("Identifier " + identifier + " Cannot use minecraft namespace!");
+        }
         data.icon = data.custom_item_identifier;
         data.displayHandheld = item.isHandheld();
         data.protectionValue = (int) getArmorProtection(bukkit_item);

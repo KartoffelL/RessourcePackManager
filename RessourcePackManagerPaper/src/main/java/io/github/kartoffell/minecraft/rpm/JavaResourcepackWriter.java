@@ -130,7 +130,7 @@ public class JavaResourcepackWriter {
         var json = arra.get(nam);
         var arr = new JsonArray();
         var element = new JsonObject();
-        element.addProperty("texture", nam);
+        element.addProperty("texture", key.namespace()+":"+nam);
         arr.add(element);
         json.add(d[1].toLowerCase(), arr);
 

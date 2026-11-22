@@ -17,6 +17,7 @@ import org.geysermc.geyser.api.util.Identifier;
 
 import java.io.File;
 import java.util.*;
+import java.util.logging.Logger;
 
 /**
  * Geyser Utilities. This houses common functionallity across paper and velocity concerning Bedrock players.
@@ -40,7 +41,7 @@ public abstract class GeyserConnectionUtils {
 //    protected static Multimap<String, ResourcePack> PACKS_TO_SEND = LinkedHashMultimap.create();
     protected RPMEventRegistrar registrar;
 
-    protected Map<Identifier, CustomItemDefinition> definitionList = new HashMap<>();
+    protected List<Map.Entry<Identifier, CustomItemDefinition>> definitionList = new ArrayList<>();
     protected List<ResourcePack> bedrock_packs = new ArrayList<>();
 
     protected static boolean check() {
@@ -82,14 +83,15 @@ public abstract class GeyserConnectionUtils {
 
     public abstract void reloadGeyser();
 
-    public synchronized void reload(List<GeyserCustomItemMapping> datas, File[] bedrock_packs) {
+    public synchronized void reload(List<GeyserCustomItemMapping> datas, File[] bedrock_packs, boolean reloadGeyser) {
         definitionList.clear();
         this.bedrock_packs.clear();
         for(final var data : datas)
             registerData(data);
         for(final var pack : bedrock_packs)
             this.bedrock_packs.add(ResourcePack.create(PackCodec.path(pack.toPath())));
-        reloadGeyser();
+        if(reloadGeyser)
+            reloadGeyser();
     }
     public void registerData(GeyserCustomItemMapping data) {
         {
@@ -99,6 +101,8 @@ public abstract class GeyserConnectionUtils {
             {
                 final int protectionValue = data.protectionValue();
                 final var rawName = data.rawName();
+//                Logger.getAnonymousLogger().info("Mapping custom item " + custom_item_identifier + " to " + minecraft_identifier);
+                //Bedrock item identifier is the same as the java item model identifier
                 final var builder = CustomItemDefinition.builder(Identifier.of(custom_item_identifier), Identifier.of(custom_item_identifier))
                         .displayName(rawName)
 //                        .predicate(ItemMatchPredicate.customModelData(0, item.getDataName())
@@ -358,7 +362,7 @@ public abstract class GeyserConnectionUtils {
                 } else {
                     builder.removeComponent(JavaItemDataComponents.USE_EFFECTS);
                 }
-                definitionList.put(Identifier.of(minecraft_identifier), builder.build());
+                definitionList.add(Map.entry(Identifier.of(minecraft_identifier), builder.build()));
             }
         }
     }
@@ -422,7 +426,9 @@ public abstract class GeyserConnectionUtils {
 //
 
     public void onGeyserDefineCustomItemsEvent(GeyserDefineCustomItemsEvent event) {
-        definitionList.forEach(event::register);
+        for (Map.Entry<Identifier, CustomItemDefinition> e : definitionList) {
+            event.register(e.getKey(), e.getValue());
+        }
     //
     //        //TODO
     //        {
@@ -487,6 +493,16 @@ public abstract class GeyserConnectionUtils {
 //        eb.unregisterAll(registrar);
 //    }
 //
+
+
+    public List<Map.Entry<Identifier, CustomItemDefinition>> definitionList() {
+        return definitionList;
+    }
+
+    public List<ResourcePack> bedrock_packs() {
+        return bedrock_packs;
+    }
+
     protected class RPMEventRegistrar implements EventRegistrar {
 
         public void onGeyserDefineCustomItemsEvent(GeyserDefineCustomItemsEvent e) {

@@ -1,36 +1,21 @@
 package io.github.kartoffell.minecraft.rpm;
 
-import com.velocitypowered.api.proxy.Player;
-import com.velocitypowered.api.proxy.ServerConnection;
-import com.velocitypowered.api.proxy.player.ResourcePackInfo;
+
 import net.kyori.adventure.text.Component;
 import org.geysermc.geyser.api.GeyserApi;
-import org.geysermc.geyser.api.connection.GeyserConnection;
-import org.geysermc.geyser.api.event.bedrock.SessionInitializeEvent;
-import org.geysermc.geyser.api.event.bedrock.SessionJoinEvent;
 import org.geysermc.geyser.api.event.bedrock.SessionLoadResourcePacksEvent;
-import org.geysermc.geyser.api.event.bedrock.SessionLoginEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomItemsEvent;
-import org.geysermc.geyser.api.event.lifecycle.GeyserLoadResourcePacksEvent;
-import org.geysermc.geyser.api.pack.PackCodec;
-import org.geysermc.geyser.api.pack.ResourcePack;
-
-import org.geysermc.geyser.api.pack.option.ResourcePackOption;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.URI;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.FileStoreAttributeView;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
 
@@ -56,17 +41,27 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
         this.file = loadFile;
         this.hostFile = hostFile;
         this.packsFolder = packsFolder;
+        if(Files.notExists(hostFile)) {
+            Main.that.logger.info("Geyser not configured to a backend yet.");
+            return;
+        }
         try {
             final var addrs = Files.readString(hostFile);
-            load(Files.readAllBytes(this.file));
-            Main.that.logger.info("Loaded Geyser mappings from {}! It is currently configured to backend {}.", this.file, addrs);
+            load(Files.readAllBytes(this.file), true);
+            Main.that.logger.info("Loaded Geyser configuration from {}! It is currently configured to backend {}.", this.file, addrs);
         } catch (Exception e) {
-            Main.that.logger.info("Failed to load Geyser mappings from {}!", this.file, e);
+            Main.that.logger.info("Failed to load Geyser configuration! Clearing..", e);
+            try {
+                Files.deleteIfExists(loadFile);
+                Files.deleteIfExists(hostFile);
+            } catch (IOException ex) {
+                Main.that.logger.info("Failed to clear Geyser configuration!", ex);
+            }
         }
     }
 
     //Loads the data.
-    private void load(byte[] data) throws IOException {
+    private void load(byte[] data, boolean init) throws IOException {
         final var bedrock_packs = new File[data[0]];
         for(int i = 0; i < bedrock_packs.length; i++) {
             final var pack = new String(data, 1+i*RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
@@ -78,13 +73,23 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
         while(dis.available() > 0) {
             mappings.add(new GeyserCustomItemMapping().deserialize(dis));
         }
-        reload(mappings, bedrock_packs);
+        reload(mappings, bedrock_packs, !init);
     }
     public void reloadGeyser() {
+        Main.that.server.getCommandManager().executeImmediatelyAsync(Main.that.server.getConsoleCommandSource(), "geyser reload");
+        if(!this.definitionList.isEmpty()) {
+            if(Main.that.config.ALLOW_SHUTDOWN_ON_RECONFIGURATION) {
+                Main.that.logger.info("Restarting proxy in 2 seconds to reload geyser mappings...");
+                Main.that.server.getScheduler().buildTask(Main.that, ()->{
+                    Main.that.server.shutdown(Component.text("Reconfiguring"));
+                }).delay(2, TimeUnit.SECONDS).schedule();
+            } else {
+                Main.that.logger.info("Proxy shutdown has been blocked! Restart the server to update geyser mappings.");
+            }
+        }
 
     }
     public void configure(byte[] data, InetSocketAddress addrs) throws IOException {
-        load(data);
         try {
             Files.write(this.file, data);
             final var host = addrs.getHostString()+":"+addrs.getPort();
@@ -93,6 +98,10 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
             //Clear existing packs
             try(final var str = Files.list(this.packsFolder)){
                 str.forEach(f->{
+                    if(!f.toString().endsWith(".mcpack")) {
+                        Main.that.logger.warn("Found file {} in packs folder ({}), not deleting!", f.getFileName(), this.packsFolder);
+                        return;
+                    }
                     try {
                         Files.deleteIfExists(f);
                     } catch (IOException e) {
@@ -103,8 +112,8 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
             for(int i = 0; i < bedrock_packs.length; i++) {
                 bedrock_packs[i] = new String(data, 1+i*RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
                 //Download pack
-                var cach = Main.that.getResourcePack(Main.getUriString(addrs.getHostString(), addrs.getPort(), bedrock_packs[i]));
-                Files.copy(new ByteArrayInputStream(cach.data().array()), file, StandardCopyOption.REPLACE_EXISTING);
+                var cach = Main.that.getResourcePack(Main.getUriString(addrs.getHostString(), addrs.getPort(), bedrock_packs[i]), bedrock_packs[i]);
+                Files.write(packsFolder.resolve(bedrock_packs[i]), cach.data().array());
 //                CACHED_RPPACKS.put(name,
 //                        new cachedResourcepack(file.toFile()));
             }
@@ -113,6 +122,7 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
         } catch (IOException e) {
             Main.that.logger.info("Failed to save {} bytes to {}!", data.length, this.file, e);
         }
+        load(data, false);
     }
 
 //    public void reload(List<GeyserCustomItemMapping> datas, String[] bedrock_pack_names, String hostString, int port) throws IOException {
@@ -254,6 +264,7 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils{
 //            toRemove.forEach(CACHED_RPPACKS::remove);
 //        }
 //    }
+
 
 
 //    @Override

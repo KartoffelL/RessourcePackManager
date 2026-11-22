@@ -73,6 +73,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Logger;
@@ -331,7 +332,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //        });
 //        var str = getDatapackFolder();
 //        var pts = paths.stream().map((a) -> Path.of(str, a));
-        loadCustomData(false);
+        loadCustomData(false, false);
         Bukkit.getOnlinePlayers().forEach((a) -> {
             sendRessourcePacksToPlayer(a.getConnection(), false, false);
         });
@@ -461,6 +462,9 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public void setLoad() {
         System.setProperty(PROPERTY_LOADED, "nuggets");
     }
+    public void unsetLoad() {
+        System.clearProperty(PROPERTY_LOADED);
+    }
 
     public boolean isFirstLoad() {
         return System.getProperty(PROPERTY_LOADED) == null;
@@ -484,14 +488,16 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //            log.warning("LOADING PACKS");
             var resourceManager = MinecraftServer.getServer().getResourceManager();
             resourceManager.listPacks().forEach((pck)->{
-                log.warning(pck.packId() + " " + pck.getClass());
+//                log.warning(pck.packId() + " " + pck.getClass());
 
                 var namespaces = pck.getNamespaces(PackType.SERVER_DATA);
 
-                log.info("Namespaces " + namespaces);
+//                log.info("Namespaces " + namespaces);
 
                 for (String namespace : namespaces) {
-                    ps.put(namespace, new NativePackAccess(namespace, pck));
+                    if(namespace.equalsIgnoreCase("minecraft")) //Ignore minecraft namespace!
+                        continue;
+                    ps.put(pck.packId()+":"+namespace, new NativePackAccess(namespace, pck));
                 }
             });
             //TODO
@@ -740,7 +746,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 }
             byte[] manifestBytes = java.nio.file.Files.readAllBytes(manifest.toPath());
 
-            BedrockResourcepackWriter brw = new BedrockResourcepackWriter(rpackBedrock, manifestBytes, manifestBytes);
+            BedrockResourcepackWriter brw = new BedrockResourcepackWriter(rpackBedrock, manifestBytes, iconBytes);
             item_container.getParsedItems().forEach((a, b) -> {
                 try {
                     if (b.getImageFile() != null) {
@@ -752,7 +758,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             });
             sound_container.getSounds().forEach((a) -> {
                 try {
-                    brw.addCustomSound(a.getDataName(), a.getCategory(), a.getOgg());
+                    brw.addCustomSound(a.getName(), a.getDataName(), a.getCategory(), a.getOgg());
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }
@@ -883,7 +889,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 
 
     //Reloads all custom data (does not reload the server)
-    public void loadCustomData(boolean printTimings/*, Stream<Path> packs*/) throws IOException {
+    public void loadCustomData(boolean printTimings/*, Stream<Path> packs*/, boolean init) throws IOException {
 //        for (var p : Bukkit.getOnlinePlayers())
 //            if (GeyserConnectionUtils.isBedrockPlayer(p.getConnection()))
 //                p.kick(Component.text(Messages.CLIENT_RELOADING_PACKS), Cause.RESOURCE_PACK_REJECTION);
@@ -1106,7 +1112,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         item_container.recipify();
         item_container.geyserfy();
         if(GEYSER_UTILS != null) {
-            GEYSER_UTILS.reload(item_container.getGeyserCustomItemMappings(), bedrock_packs);
+            GEYSER_UTILS.reload(item_container.getGeyserCustomItemMappings(), bedrock_packs, init);
         }
         //Mark as enabled
         this.enabled = true;
@@ -1437,16 +1443,24 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //            System.arraycopy(bedrock_packs_MAP, 0, res, cntr, bedrock_packs_MAP.length);
 //        p.sendPluginMessage(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER, res);
 //    }
-
+    AtomicBoolean loading = new AtomicBoolean();
     @EventHandler(ignoreCancelled = true)
-    public void onWorldLoadEvent(WorldLoadEvent event) {
-        if (isFirstLoad()) {
-            try {
-                reload();
-            } catch (IOException e) {
-                throw new RuntimeException(e);
+    public synchronized void onWorldLoadEvent(WorldLoadEvent event) {
+        if (!isFirstLoad())
+            return;
+        if (loading.getAcquire())
+            return;
+        {
+            loading.setRelease(true);
+            if (isFirstLoad()) {
+                try {
+                    reload();
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+                setLoad();
             }
-            setLoad();
+            loading.setRelease(false);
         }
     }
     @EventHandler(ignoreCancelled = true)

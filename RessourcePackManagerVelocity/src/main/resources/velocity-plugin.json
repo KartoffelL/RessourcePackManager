@@ -1,1 +1,1 @@
-{"id":"ressourcepackmanagervelocity","name":"RessourcePackManager Velocity ","version":"1.1","dependencies":[],"main":"io.github.kartoffell.minecraft.rpm.Main"}
+{"id":"ressourcepackmanagervelocity","name":"RessourcePackManager Velocity ","version":"1.1","dependencies":[{"id": "geyser", "optional":  true}],"main":"io.github.kartoffell.minecraft.rpm.Main"}

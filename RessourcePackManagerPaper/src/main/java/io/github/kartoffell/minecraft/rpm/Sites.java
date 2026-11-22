@@ -117,7 +117,6 @@ public class Sites {
     }
 
     public void handleClick(InventoryInteractEvent eventA, Main main) {
-        if(main == null)
         if (match(eventA.getInventory()) != null) { //Copy item or flip to next page
             eventA.setResult(org.bukkit.event.Event.Result.DENY);
             if(eventA instanceof InventoryClickEvent event) {

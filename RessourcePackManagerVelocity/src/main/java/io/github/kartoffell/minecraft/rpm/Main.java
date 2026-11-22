@@ -91,6 +91,11 @@ public class Main extends Listener {
 		 * true to host resourcepacks using the netty server
 		 */
 		public boolean HOST_RESOURCEPACKS = true;
+
+		/**
+		 * true to allow restarting the velocity server to properly reconfigure geyser mappings.
+		 */
+		public boolean ALLOW_SHUTDOWN_ON_RECONFIGURATION = true;
 		/**
 		 * Limits the values in the config.
 		 */
@@ -187,6 +192,8 @@ public class Main extends Listener {
 						config.HOST_RESOURCEPACKS = element.get("HOST_RESOURCEPACKS").getAsBoolean();
 					if(element.has("MAIN_SERVER"))
 						config.MAIN_SERVER = element.get("MAIN_SERVER").getAsString();
+					if(element.has("ALLOW_SHUTDOWN_ON_RECONFIGURATION"))
+						config.ALLOW_SHUTDOWN_ON_RECONFIGURATION = element.get("ALLOW_SHUTDOWN_ON_RECONFIGURATION").getAsBoolean();
 				} else {
 					config.regenerate();
 					element = new JsonObject();
@@ -379,6 +386,7 @@ public class Main extends Listener {
 	//Plugin messages are received from a backend to set resource pack names and geyser bedrock mappings.
 	//+[byte bedrock_resourcepacks_count]+[bedrock_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
 	//->remaining are serialized bedrock mappings
+	private long last = System.currentTimeMillis();
 	@Subscribe
 	public void onPluginMessageEvent (PluginMessageEvent event) throws IOException {
 //        logger.info("Recieved plugin message: {}", event.getIdentifier());
@@ -396,6 +404,9 @@ public class Main extends Listener {
 			if(!config.MAIN_SERVER.equalsIgnoreCase(connection.getServerInfo().getName()))
 				return;
 		event.setResult(PluginMessageEvent.ForwardResult.handled());
+		if(Long.compareUnsigned(System.currentTimeMillis()-last, 1000) < 0)
+			return; //Too quickly
+		last = System.currentTimeMillis();
 		GEYSER_UTILS.configure(event.getData(), connection.getServerInfo().getAddress());
 		logger.info("Configured Geyser support to server {}({})", connection.getServerInfo().getName(), connection.getServerInfo().getAddress());
 //		var owner = connection.getServer();

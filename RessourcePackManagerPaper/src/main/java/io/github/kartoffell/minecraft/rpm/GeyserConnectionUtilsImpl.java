@@ -14,6 +14,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -51,9 +52,15 @@ public class GeyserConnectionUtilsImpl extends GeyserConnectionUtils {
         return Geyser.api().isBedrockPlayer(connection.getPlayer().getUniqueId());
     }
 
+    private CommandSender sender;
+
+    {
+        sender = Bukkit.createCommandSender((a)->{});
+    }
+
     @Override
     public void reloadGeyser() {
-        //Currently, do nothing yet! TODO make geyser reload mappings/packs.
+        Bukkit.dispatchCommand(sender, "geyser reload");
     }
 
     //    private ResourcePack createOrGet(String host, RessourcepackInfoWrap inf) {

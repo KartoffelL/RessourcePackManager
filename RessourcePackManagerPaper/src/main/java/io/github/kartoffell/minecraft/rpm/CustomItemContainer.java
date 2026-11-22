@@ -24,6 +24,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.util.*;
+import java.util.logging.Logger;
 
 public class CustomItemContainer {
 
@@ -35,7 +36,7 @@ public class CustomItemContainer {
 //    private NamespacedKey blockerKey = new NamespacedKey("resourcepackmng", "blocker"); //Blocked items, that have been removed from the game. Are made useless
     private Map<NamespacedKey, CustomRecipeData> recipes;
     private Map<NamespacedKey, CustomItem> parsedItems = new HashMap<>();
-    private List<GeyserCustomItemMapping> geyserCustomItemMappings = new ArrayList<>();
+    private final List<GeyserCustomItemMapping> geyserCustomItemMappings = new ArrayList<>();
     private byte[] geyserCustomItemMappings_serialized = null;
 
     public CustomItemContainer(short id) {
