@@ -116,7 +116,8 @@ public class Sites {
         }
     }
 
-    public void handleClick(InventoryInteractEvent eventA) {
+    public void handleClick(InventoryInteractEvent eventA, Main main) {
+        if(main == null)
         if (match(eventA.getInventory()) != null) { //Copy item or flip to next page
             eventA.setResult(org.bukkit.event.Event.Result.DENY);
             if(eventA instanceof InventoryClickEvent event) {
@@ -126,10 +127,10 @@ public class Sites {
                         var strs = event.getCurrentItem().getItemMeta().getCustomModelDataComponent().getStrings();
                         if (flags.size() > 0)
                             if (flags.get(0) == -53) {
-                                Main.that.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) - 1));
+                                main.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) - 1));
                                 return;
                             } else if (flags.get(0) == -54) {
-                                Main.that.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) + 1));
+                                main.updateInventoryShow((Player) event.getWhoClicked(), event.getCursor(), getSites().get(getSites().indexOf(event.getClickedInventory()) + 1));
                                 return;
                             } else if (flags.get(0) == -55) return; //Do nothing
                             else if (flags.get(0) == -58) { //Play sound

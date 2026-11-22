@@ -33,14 +33,14 @@ repositories {
 
 var copyJarToGenerated = tasks.register('copyJarToGenerated', Copy) {
     from jar
-    into "C:\\Toffeleiwesen\\MinecraftServer\\_StagingServer\\plugins/"
+    into "C:\\Toffeleiwesen\\Helper\\Velocity"
 }
 jar.finalizedBy copyJarToGenerated
 
 jar.from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
 
 dependencies {
-    compileOnly('org.geysermc.geyser:api:2.10.0-SNAPSHOT')
+    compileOnly('org.geysermc.geyser:api:2.11.2-SNAPSHOT')
 
     compileOnly("com.velocitypowered:velocity-api:4.1.1-SNAPSHOT")
     annotationProcessor("com.velocitypowered:velocity-api:4.1.1-SNAPSHOT")

@@ -81,6 +81,7 @@ interface RessourcePackManagerApi {
          * @apiNote the datapackWriter should only write data like custom advancements and loot tables.
          */
         public void handle(CustomBlockContainer block_container, CustomItemContainer item_container, CustomSoundContainer sound_container, CustomArmorContainer armor_container, DataPackWriter.Builder datapackWriter);
+
     }
 
     public static interface DiscoveryHandler {

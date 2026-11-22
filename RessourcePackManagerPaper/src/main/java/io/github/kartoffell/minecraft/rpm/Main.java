@@ -6,19 +6,26 @@ import io.github.kartoffell.minecraft.rpm.PackLoader.errorHandler;
 import com.google.common.io.Files;
 import com.google.gson.JsonSyntaxException;
 import io.github.kartoffell.minecraft.rpm.misc.DataPackWriter;
+import io.github.kartoffell.minecraft.rpm.packaccess.NativePackAccess;
 import io.github.kartoffell.minecraft.rpm.packaccess.PackAccess;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.connection.PlayerCommonConnection;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.connection.PlayerGameConnection;
-import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datapack.DatapackSource;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.CartographyItemEvent;
-import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import io.papermc.paper.plugin.lifecycle.event.LifecycleEvent;
+import io.papermc.paper.plugin.lifecycle.event.handler.LifecycleEventHandler;
+import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import io.papermc.paper.plugin.provider.source.FileProviderSource;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.resource.ResourcePackCallback;
 import net.kyori.adventure.resource.ResourcePackInfo;
@@ -29,10 +36,14 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerConnectionListener;
+import net.minecraft.server.packs.FilePackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.bukkit.*;
-import org.bukkit.block.Biome;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -40,22 +51,16 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BrewingStartEvent;
 import org.bukkit.event.block.CampfireStartEvent;
 import org.bukkit.event.inventory.*;
-import org.bukkit.event.player.*;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent.Cause;
+import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.event.world.WorldLoadEvent;
-import org.bukkit.generator.BiomeProvider;
-import org.bukkit.generator.ChunkGenerator;
-import org.bukkit.generator.WorldInfo;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.view.MerchantView;
-import org.bukkit.persistence.PersistentDataAdapterContext;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.util.Vector;
-import org.geysermc.api.Geyser;
+import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
 import java.io.*;
@@ -77,137 +82,153 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 @SuppressWarnings("unused")
-public class Main extends JavaPlugin implements Listener, RessourcePackManagerApi {
+public class Main extends JavaPlugin implements Listener, RessourcePackManagerApi/*, PluginMessageListener*/ {
 
-    public static final PersistentDataType<Byte, GameMode> GAMEMODE = new PersistentDataType<Byte, GameMode>() {
 
-        @Override
-        public @NotNull GameMode fromPrimitive(Byte primitive,
-                                               @NotNull PersistentDataAdapterContext context) {
-            switch (primitive) {
-                case 0: {
-                    return GameMode.SURVIVAL;
-                }
-                case 1: {
-                    return GameMode.ADVENTURE;
-                }
-                case 2: {
-                    return GameMode.CREATIVE;
-                }
-                case 3: {
-                    return GameMode.SPECTATOR;
-                }
-            }
-            throw new IllegalStateException("Illegal value: " + primitive);
-        }
+    //TODO make generated datapack be more internally/hidden, and not generate in datapacks folder.
+    //        Bukkit.getDatapackManager().refreshPacks();
+    //        Bukkit.reloadData(); //Reload commands
 
-        @Override
-        public @NotNull Class<GameMode> getComplexType() {
-            return GameMode.class;
-        }
+//    public static final PersistentDataType<Byte, GameMode> GAMEMODE = new PersistentDataType<Byte, GameMode>() {
+//
+//        @Override
+//        public @NotNull GameMode fromPrimitive(Byte primitive,
+//                                               @NotNull PersistentDataAdapterContext context) {
+//            switch (primitive) {
+//                case 0: {
+//                    return GameMode.SURVIVAL;
+//                }
+//                case 1: {
+//                    return GameMode.ADVENTURE;
+//                }
+//                case 2: {
+//                    return GameMode.CREATIVE;
+//                }
+//                case 3: {
+//                    return GameMode.SPECTATOR;
+//                }
+//            }
+//            throw new IllegalStateException("Illegal value: " + primitive);
+//        }
+//
+//        @Override
+//        public @NotNull Class<GameMode> getComplexType() {
+//            return GameMode.class;
+//        }
+//
+//        @Override
+//        public @NotNull Class<Byte> getPrimitiveType() {
+//            return Byte.class;
+//        }
+//
+//        @Override
+//        public Byte toPrimitive(@NotNull GameMode complex,
+//                                @NotNull PersistentDataAdapterContext context) {
+//            switch (complex) {
+//                case SURVIVAL: {
+//                    return 0;
+//                }
+//                case ADVENTURE: {
+//                    return 1;
+//                }
+//                case CREATIVE: {
+//                    return 2;
+//                }
+//                case SPECTATOR: {
+//                    return 3;
+//                }
+//            }
+//            throw new IllegalStateException("Illegal value: " + context);
+//        }
+//
+//    };
+//    public static final PersistentDataType<byte[], Location> LOCATION = new PersistentDataType<byte[], Location>() {
+//
+//        @Override
+//        public @NotNull Location fromPrimitive(byte @NotNull [] primitive,
+//                                               @NotNull PersistentDataAdapterContext context) {
+//            var bb = ByteBuffer.wrap(primitive);
+//            double x = bb.getDouble(0);
+//            double y = bb.getDouble(8);
+//            double z = bb.getDouble(16);
+//            float pitch = bb.getFloat(24);
+//            float yaw = bb.getFloat(28);
+//            var world = primitive.length == 32 ? null : Bukkit.getWorld(new String(primitive, 32, primitive.length - 32));
+//            return new Location(world, x, y, z, yaw, pitch);
+//        }
+//
+//        @Override
+//        public @NotNull Class<Location> getComplexType() {
+//            return Location.class;
+//        }
+//
+//        @Override
+//        public @NotNull Class<byte[]> getPrimitiveType() {
+//            return byte[].class;
+//        }
+//
+//        @Override
+//        public byte @NotNull [] toPrimitive(@NotNull Location complex,
+//                                            @NotNull PersistentDataAdapterContext context) {
+//            var name = (complex.getWorld() == null ? new byte[0] : complex.getWorld().getName().getBytes());
+//            ByteBuffer bb = ByteBuffer.allocate(8 * 3 + 4 * 2 + name.length);
+//            bb.putDouble(0, complex.x());
+//            bb.putDouble(8, complex.y());
+//            bb.putDouble(16, complex.z());
+//            bb.putFloat(24, complex.getPitch());
+//            bb.putFloat(28, complex.getYaw());
+//            bb.put(32, name);
+//            return bb.array();
+//            //			return new Double[] {complex.x(), complex.y(), complex.z(), (double) complex.getPitch(), (double) complex.getYaw()};
+//        }
+//
+//    };
+//    public static final PersistentDataType<byte[], Vector> VECTOR = new PersistentDataType<byte[], Vector>() {
+//
+//        @Override
+//        public @NotNull Vector fromPrimitive(byte @NotNull [] primitive,
+//                                             @NotNull PersistentDataAdapterContext context) {
+//            var bb = ByteBuffer.wrap(primitive);
+//            double x = bb.getDouble(0);
+//            double y = bb.getDouble(8);
+//            double z = bb.getDouble(16);
+//            return new Vector(x, y, z);
+//        }
+//
+//        @Override
+//        public @NotNull Class<Vector> getComplexType() {
+//            return Vector.class;
+//        }
+//
+//        @Override
+//        public @NotNull Class<byte[]> getPrimitiveType() {
+//            return byte[].class;
+//        }
+//
+//        @Override
+//        public byte @NotNull [] toPrimitive(@NotNull Vector complex,
+//                                            @NotNull PersistentDataAdapterContext context) {
+//            ByteBuffer bb = ByteBuffer.allocate(8 * 3);
+//            bb.putDouble(0, complex.getX());
+//            bb.putDouble(8, complex.getY());
+//            bb.putDouble(16, complex.getZ());
+//            return bb.array();
+//        }
+//
+//    };
 
-        @Override
-        public @NotNull Class<Byte> getPrimitiveType() {
-            return Byte.class;
-        }
+    public static Main getInstance() {
+        if(that == null)
+            return null;
+        if(!that.isManagerEnabled())
+            return null;
+        return that;
+    }
 
-        @Override
-        public Byte toPrimitive(@NotNull GameMode complex,
-                                @NotNull PersistentDataAdapterContext context) {
-            switch (complex) {
-                case SURVIVAL: {
-                    return 0;
-                }
-                case ADVENTURE: {
-                    return 1;
-                }
-                case CREATIVE: {
-                    return 2;
-                }
-                case SPECTATOR: {
-                    return 3;
-                }
-            }
-            throw new IllegalStateException("Illegal value: " + context);
-        }
-
-    };
-    public static final PersistentDataType<byte[], Location> LOCATION = new PersistentDataType<byte[], Location>() {
-
-        @Override
-        public @NotNull Location fromPrimitive(byte @NotNull [] primitive,
-                                               @NotNull PersistentDataAdapterContext context) {
-            var bb = ByteBuffer.wrap(primitive);
-            double x = bb.getDouble(0);
-            double y = bb.getDouble(8);
-            double z = bb.getDouble(16);
-            float pitch = bb.getFloat(24);
-            float yaw = bb.getFloat(28);
-            var world = primitive.length == 32 ? null : Bukkit.getWorld(new String(primitive, 32, primitive.length - 32));
-            return new Location(world, x, y, z, yaw, pitch);
-        }
-
-        @Override
-        public @NotNull Class<Location> getComplexType() {
-            return Location.class;
-        }
-
-        @Override
-        public @NotNull Class<byte[]> getPrimitiveType() {
-            return byte[].class;
-        }
-
-        @Override
-        public byte @NotNull [] toPrimitive(@NotNull Location complex,
-                                            @NotNull PersistentDataAdapterContext context) {
-            var name = (complex.getWorld() == null ? new byte[0] : complex.getWorld().getName().getBytes());
-            ByteBuffer bb = ByteBuffer.allocate(8 * 3 + 4 * 2 + name.length);
-            bb.putDouble(0, complex.x());
-            bb.putDouble(8, complex.y());
-            bb.putDouble(16, complex.z());
-            bb.putFloat(24, complex.getPitch());
-            bb.putFloat(28, complex.getYaw());
-            bb.put(32, name);
-            return bb.array();
-            //			return new Double[] {complex.x(), complex.y(), complex.z(), (double) complex.getPitch(), (double) complex.getYaw()};
-        }
-
-    };
-    public static final PersistentDataType<byte[], Vector> VECTOR = new PersistentDataType<byte[], Vector>() {
-
-        @Override
-        public @NotNull Vector fromPrimitive(byte @NotNull [] primitive,
-                                             @NotNull PersistentDataAdapterContext context) {
-            var bb = ByteBuffer.wrap(primitive);
-            double x = bb.getDouble(0);
-            double y = bb.getDouble(8);
-            double z = bb.getDouble(16);
-            return new Vector(x, y, z);
-        }
-
-        @Override
-        public @NotNull Class<Vector> getComplexType() {
-            return Vector.class;
-        }
-
-        @Override
-        public @NotNull Class<byte[]> getPrimitiveType() {
-            return byte[].class;
-        }
-
-        @Override
-        public byte @NotNull [] toPrimitive(@NotNull Vector complex,
-                                            @NotNull PersistentDataAdapterContext context) {
-            ByteBuffer bb = ByteBuffer.allocate(8 * 3);
-            bb.putDouble(0, complex.getX());
-            bb.putDouble(8, complex.getY());
-            bb.putDouble(16, complex.getZ());
-            return bb.array();
-        }
-
-    };
-    public static Main that;
+    private static Main that;
     public static File location;
+    public static Path GENERATED_DATAPACK_PATH;
+    public static String GENERATED_DATAPACK_ID = "rpm_generated";
     public final List<ContentHandler> handlers = new ArrayList<>();
     public final List<DiscoveryHandler> handlersL = new ArrayList<DiscoveryHandler>();
 //    public final NamespacedKey LIMBO_DATA_GAMEMODE = NamespacedKey.fromString("ressourcepackmanager:prevgamemode");
@@ -231,6 +252,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public boolean DO_PACK_VALIDATION = false;
     public String UPLOADSCRIPT = "";
     public boolean HOSTRESOURCEPACKS = true;
+    public boolean DISABLE_GEYSER_SUPPORT = false;
     public List<Identifier> identifierStream; //Used by the give command
     //Netty connection for pack hosting
     public ChannelInboundHandlerAdapter inbound_channelhandler_acceptor = new RessourcepackConnectionUtil((matchr) -> resource_packs.get(matchr));
@@ -240,8 +262,8 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public Sites sites;
     public List<File> filesToDelete = new ArrayList<>();
     //State
-    boolean enabled = false;
-    boolean datareload = false;
+    volatile boolean enabled = false;
+    volatile boolean datareload = false; //True if currently data is reloading
 
     /**
      * Accesspoint to geyser
@@ -258,6 +280,8 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //    private HashMap<Player, tempPlayerDat> loadingPlayers = new HashMap<>();
     private Channel serverChannel;
     private short SESSIONID = 0;
+
+    private boolean alreadyConfiguredGeyser = false;
 
     @Override
     public void addHandler(ContentHandler handler) throws NullPointerException, IllegalStateException {
@@ -291,20 +315,37 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         handlersL.remove(handler);
     }
 
+    //Extended-Reload s the server
     @Override
     public void reload() throws IOException {
-        List<String> paths = new ArrayList<>();
-        Bukkit.getDatapackManager().getEnabledPacks().forEach((a) -> {
-            var d = a.getName().split("/", 2);
-            if (d.length == 2)
-                paths.add(d[1]);
-        });
-        var str = getDatapackFolder();
-        var pts = paths.stream().map((a) -> Path.of(str, a));
-        loadCustomData(false, pts);
+
+//        log.info("RELOADING?");
+//        List<String> paths = new ArrayList<>();
+//        Bukkit.getDatapackManager().getEnabledPacks().forEach((a) -> {
+//            var d = a.getName().split("/", 2);
+////            DatapackSource.
+//            ResourceManager manager;
+//            MinecraftServer.getServer().getResourceManager().listPacks()
+//            if (d.length == 2)
+//                paths.add(d[1]);
+//        });
+//        var str = getDatapackFolder();
+//        var pts = paths.stream().map((a) -> Path.of(str, a));
+        loadCustomData(false);
         Bukkit.getOnlinePlayers().forEach((a) -> {
-            sendRessourcePacksToPlayer(a.getConnection(), false);
+            sendRessourcePacksToPlayer(a.getConnection(), false, false);
         });
+        //Reload data
+        this.datareload = true;
+        Bukkit.reloadData();
+        this.datareload = false;
+        final var p = Bukkit.getDatapackManager().getPack(this.getName()+"/"+GENERATED_DATAPACK_ID);
+        if(p == null) {
+            log.warning(String.format("RPM generated datapack not found!"));
+        } else if(!p.isEnabled()) {
+            log.warning(String.format("RPM generated datapack not enabled!"));
+        }
+        loadRecipes();
     }
 
     @Override
@@ -317,7 +358,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         if (serverChannel != null) {
             if (serverChannel.pipeline().get(RessourcepackConnectionUtil.HANDLER_NAME) != null)
                 serverChannel.pipeline().remove(inbound_channelhandler_acceptor);
-            log.info(Messages.UNREGISTERED_NETTY_HANDLER);
+            log.info("Unregistered netty handler!");
         }
         removeAllRessourcepacks();
         if (item_container != null)
@@ -341,19 +382,21 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         log = getLogger();
         Main.that = this;
         Main.location = getFile();
+        Main.GENERATED_DATAPACK_PATH = getDataPath().resolve("generated");
         //Loading config
         reloadConfig();
         {
             try {
                 var config = getConfig();
                 HOSTRESOURCEPACKS = config.getBoolean("hostResourcepacks", true);
+                DISABLE_GEYSER_SUPPORT = config.getBoolean("disableGeyserSupport", false);
                 UPLOADSCRIPT = config.getString("uploadScript", "");
                 DO_PACK_VALIDATION = config.getBoolean("doPackValidation", false);
 //                LIMBO_WITH_WORLD = config.getBoolean("limboWithWorld", true); //Only affects java players
 //                LIMBO_WITH_PACKETBLOCK = config.getBoolean("limboWithPacketblock", true); //Only affects java players
                 generatedPackUUID = UUID.fromString(config.getString("generatedPackUUID", UUID.randomUUID().toString()));
             } catch (Exception e) {
-                log.warning(String.format(Messages.CONFIG_LOAD_FAIL, e));
+                log.warning(String.format("Failed to load config! %s", e));
             }
             try {
                 var d = new YamlConfiguration();
@@ -370,13 +413,14 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 }
                 d.save(ymlfile);
             } catch (Exception e) {
-                log.warning(String.format(Messages.MESSAGE_LOAD_FAIL, e));
+                log.warning(String.format("Failed to load messages! %s", e));
             }
         }
         //Registration
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(CustomItemEffect.INSTANCE = new CustomItemEffect(), this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER);
+//        getServer().getMessenger().registerIncomingPluginChannel(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER, this);
         //Installing netty handlers
         if (HOSTRESOURCEPACKS) {
             try {
@@ -397,7 +441,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     throw new IllegalStateException(String.format("No channel found running on local port %s! Please report! The Plugin will not start, since it can't send any ressourcepacks!", Bukkit.getPort()));
                 } else {
                     serverChannel.pipeline().addFirst(RessourcepackConnectionUtil.HANDLER_NAME, inbound_channelhandler_acceptor);
-                    log.info(Messages.REGISTERED_NETTY_HANDLER);
+                    log.info("Registered netty handler (hosting resourcepacks)!");
                 }
             } catch (NoSuchFieldException | IllegalArgumentException | IllegalAccessException e) {
                 throw new RuntimeException(e);
@@ -405,15 +449,13 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         }
         //Geyser connection
         final var plugin_geyser = getServer().getPluginManager().getPlugin("Geyser-Spigot"); //Check if plugin is loaded and ready.
-        if(GeyserConnectionUtils.check() && plugin_geyser != null) {
-            GEYSER_UTILS = new GeyserConnectionUtilsImpl(()->bedrock_packs, ()->item_container);
+        if(GeyserConnectionUtils.check() && plugin_geyser != null && !DISABLE_GEYSER_SUPPORT) {
+            GEYSER_UTILS = new GeyserConnectionUtilsImpl();
             GEYSER_UTILS.enable();
+            log.info("Found local Geyser Plugin. Setup Geyser support!");
         }
-        //Register commands
-        PluginCommands.register(this);
-        Bukkit.reloadData(); //Reload commands
-        log.info(Messages.REGISTERED_COMMANDS);
-        
+        if(DISABLE_GEYSER_SUPPORT)
+            log.info("Geyser support was disabled within the config.");
     }
 
     public void setLoad() {
@@ -424,32 +466,50 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         return System.getProperty(PROPERTY_LOADED) == null;
     }
 
-    public String getDatapackFolder() {
-        return Bukkit.getWorlds().get(0).getName() + "/datapacks";
-    }
+//    public String getDatapackFolder() {
+//        return Bukkit.getWorlds().get(0).getName() + "/datapacks";
+//    }
 
-    public void loadPacks(Stream<Path> pcks, File configFile, File rpackJava, File rpackBedrock, CustomItemContainer item_container, CustomSoundContainer sound_container, CustomBlockContainer block_container, errorHandler errors, Consumer<Runnable> executionFactory) throws IOException {
-        pcks = pcks.parallel();
+
+    //Loads the packs
+    private void loadPacks(/*Stream<Path> pcks,*/ File configFile, File rpackJava, File rpackBedrock, CustomItemContainer item_container, CustomSoundContainer sound_container, CustomBlockContainer block_container, errorHandler errors, Consumer<Runnable> executionFactory) throws IOException {
+//        pcks = pcks.parallel();
         File assetsf = new File(configFile.getAbsolutePath() + "/assets"); //Folder for assets
         assetsf.mkdir();
 //		File packsf = new File(rsrc.getAbsolutePath()+"/packs"); //Folder for packs
 //		packsf.mkdir();
         HashMap<String, PackAccess> ps = new HashMap<>();
         List<PackAccess> dependencyFlow = new ArrayList<>(ps.values());
-        pcks.forEach((pck) -> {
-            try {
-                PackAccess pacc = PackLoader.getPackAccess(pck);
-                ps.put(pacc.getNamespace(), pacc);
-                loadTimings.add(Map.entry("init pack " + pacc.getDescriptiveName(), System.nanoTime()));
-            } catch (NotAnPackException e) {
-                //Print nothing
-            } catch (ParseError e) {
-                log.warning(String.format(Messages.FAILED_LOAD_PACK_FROM_FILE_ERROR, pck, e));
-            } catch (Exception e) {
-                log.warning(String.format(Messages.FAILED_LOAD_PACK_FROM_FILE, pck, e));
-                e.printStackTrace();
-            }
-        });
+        {
+//            log.warning("LOADING PACKS");
+            var resourceManager = MinecraftServer.getServer().getResourceManager();
+            resourceManager.listPacks().forEach((pck)->{
+                log.warning(pck.packId() + " " + pck.getClass());
+
+                var namespaces = pck.getNamespaces(PackType.SERVER_DATA);
+
+                log.info("Namespaces " + namespaces);
+
+                for (String namespace : namespaces) {
+                    ps.put(namespace, new NativePackAccess(namespace, pck));
+                }
+            });
+            //TODO
+        }
+//        pcks.forEach((pck) -> {
+//            try {
+//                PackAccess pacc = PackLoader.getPackAccess(pck);
+//                ps.put(pacc.getNamespace(), pacc);
+//                loadTimings.add(Map.entry("init pack " + pacc.getDescriptiveName(), System.nanoTime()));
+//            } catch (NotAnPackException e) {
+//                //Print nothing
+//            } catch (ParseError e) {
+//                log.warning(String.format("Found file %s, but an error occured while loading! %s", pck, e));
+//            } catch (Exception e) {
+//                log.warning(String.format("Found file %s, but failed to load as a pack! %s", pck, e));
+//                e.printStackTrace();
+//            }
+//        });
         var reg = new PackRegistrar(ps);
         for (var hnld : handlersL)
             hnld.handle(reg);
@@ -460,7 +520,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     return true;
                 for (String s : ad.getDependencies()) {
                     if (!ps.containsKey(s)) {
-                        errors.of(ad).add(new ParseError(String.format(Messages.MISSING_DEPENDENCY, s), ad, null));
+                        errors.of(ad).add(new ParseError(String.format("Missing dependency '%s'! This pack will not be loaded!", s), ad, null));
                         return true;
                     }
                 }
@@ -494,7 +554,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 if (!chang) {
                     for (var sss : asd) {
                         var err = errors.of(sss);
-                        err.add(new ParseError(String.format(Messages.MISSING_DEPENDENCY_2, Arrays.toString(sss.getDependencies())), sss, null));
+                        err.add(new ParseError(String.format("Missing dependencies! one of %s", Arrays.toString(sss.getDependencies())), sss, null));
                     }
                     break whil; //Ignore packs with missing dependencies
                 }
@@ -505,7 +565,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         for (var pacc : dependencyFlow) {
             var err = errors.of(pacc);
             PackLoader.loadPack(pacc, item_container, sound_container, armor_container, err);
-            log.info(String.format(Messages.LOADED_PACK, pacc.getDescriptiveName(), errors.count()));
+//            log.info(String.format("Loaded pack '%s' with %s Errors!", pacc.getDescriptiveName(), errors.count()));
             loadTimings.add(Map.entry("load pack " + pacc.getDescriptiveName(), System.nanoTime()));
         }
 
@@ -676,7 +736,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 try {
                     BedrockResourcepackWriter.randomizeUUIDs(manifest);
                 } catch (JsonSyntaxException | IOException e) {
-                    log.warning(String.format(Messages.FAILED_MUTATE_MANIFEST, e));
+                    log.warning(String.format("Failed to update UUID of default pack! Manifest might be invalid. %s", e));
                 }
             byte[] manifestBytes = java.nio.file.Files.readAllBytes(manifest.toPath());
 
@@ -714,7 +774,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     }
 
     public RessourcepackInfoWrap uploadResourcepack(File f, UUID uuid, String name, boolean isbedrock) throws UnknownHostException, IOException {
-        byte[] nkey = RessourcepackConnectionUtil.generateKey(isbedrock);
+        byte[] nkey = RessourcepackConnectionUtil.generateKey(uuid, isbedrock);
         String path = new String(nkey);
         if (HOSTRESOURCEPACKS) {
             resource_packs.put(path, ByteBuffer.wrap(Files.toByteArray(f)));
@@ -764,20 +824,20 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //        return item;
 //    }
 
-    private static @NonNull ItemStack fixItem_getItemStack(ItemStack item, CustomItem i) {
-        ItemStack nw = i.getItem(); //Item should have new update fixer
-//										if(i.getCIType() == CUSTOM_ITEM_TYPE.PRODUCT) { //Products may be updated, but they should keep important info, like custom names and damage
-        var mt = nw.getItemMeta();
-        var mto = item.getItemMeta();
-        if (mt instanceof org.bukkit.inventory.meta.Damageable && mto instanceof org.bukkit.inventory.meta.Damageable) {
-            var mtd = (org.bukkit.inventory.meta.Damageable) mt;
-            var mtod = (org.bukkit.inventory.meta.Damageable) mto;
-            if (mtod.hasDamageValue())
-                mtd.setDamage(Math.min(mtod.getDamage(), mtd.hasMaxDamage() ? mtd.getMaxDamage() : Integer.MAX_VALUE));
-        }
-        nw.setItemMeta(mt);
-        return nw;
-    }
+//    private static @NonNull ItemStack fixItem_getItemStack(ItemStack item, CustomItem i) {
+//        ItemStack nw = i.getItem(); //Item should have new update fixer
+////										if(i.getCIType() == CUSTOM_ITEM_TYPE.PRODUCT) { //Products may be updated, but they should keep important info, like custom names and damage
+//        var mt = nw.getItemMeta();
+//        var mto = item.getItemMeta();
+//        if (mt instanceof org.bukkit.inventory.meta.Damageable && mto instanceof org.bukkit.inventory.meta.Damageable) {
+//            var mtd = (org.bukkit.inventory.meta.Damageable) mt;
+//            var mtod = (org.bukkit.inventory.meta.Damageable) mto;
+//            if (mtod.hasDamageValue())
+//                mtd.setDamage(Math.min(mtod.getDamage(), mtd.hasMaxDamage() ? mtd.getMaxDamage() : Integer.MAX_VALUE));
+//        }
+//        nw.setItemMeta(mt);
+//        return nw;
+//    }
 
     public String getHost(PlayerConnection player) {
         var d = player.getVirtualHost();
@@ -822,37 +882,15 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     }
 
 
-//    public void limboPlayer(Player pl/*, boolean withBlock, boolean withWorld*/) { //Note that certain things (eg. fire ticks) might continue ticki!
-////        if (withWorld)
-////            prepareLimboWorld();
-//        var dtc = pl.getPersistentDataContainer();
-////        if (!dtc.has(LIMBO_DATA_LOCATION))
-////            dtc.set(LIMBO_DATA_LOCATION, LOCATION, pl.getLocation());
-////        if (withWorld)
-////            pl.teleport(LIMBO_WORLD.getSpawnLocation());
-////        if (!dtc.has(LIMBO_DATA_VELOCITY))
-////            dtc.set(LIMBO_DATA_VELOCITY, VECTOR, pl.getVelocity());
-////        if (!dtc.has(LIMBO_DATA_GAMEMODE))
-////            dtc.set(LIMBO_DATA_GAMEMODE, GAMEMODE, pl.getGameMode());
-////        if (!dtc.has(LIMBO_DATA_INVISIBLE))
-////            dtc.set(LIMBO_DATA_INVISIBLE, PersistentDataType.BOOLEAN, pl.isInvisible());
-////        pl.setInvisible(true);
-////        pl.setGameMode(GameMode.SPECTATOR);
-//        //		pl.sendMessage("Saved data! ");
-////        if (withBlock)
-////            setBlockEnable(pl, true);
-//    }
-
-    public void loadCustomData(boolean printTimings, Stream<Path> packs) throws IOException {
+    //Reloads all custom data (does not reload the server)
+    public void loadCustomData(boolean printTimings/*, Stream<Path> packs*/) throws IOException {
 //        for (var p : Bukkit.getOnlinePlayers())
 //            if (GeyserConnectionUtils.isBedrockPlayer(p.getConnection()))
 //                p.kick(Component.text(Messages.CLIENT_RELOADING_PACKS), Cause.RESOURCE_PACK_REJECTION);
-        if(GEYSER_UTILS != null)
-            GEYSER_UTILS.reload();
         removeAllRessourcepacks();
         loadTimings.clear();
         loadTimings.add(Map.entry("start", System.nanoTime()));
-        DATAPACK_WRITER = DataPackWriter.builder(getDatapackFolder()); //If world with datapacks is loaded
+        DATAPACK_WRITER = DataPackWriter.builder(); //If world with datapacks is loaded
         if (item_container != null)
             item_container.unregister();
         if (sound_container != null)
@@ -889,9 +927,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         errorHandler errors = new errorHandler();
         loadTimings.add(Map.entry("init", System.nanoTime()));
         try { //Loading packs
-            loadPacks(packs, getDataFolder(), rpackJava, rpackBedrock, item_container, sound_container, block_container, errors, null);
+
+            loadPacks(getDataFolder(), rpackJava, rpackBedrock, item_container, sound_container, block_container, errors, null);
         } catch (IOException e) {
-            log.warning(Messages.UNEXPECTED_FAILITURE);
+            log.warning("Failed to load packs! All known collected errors: ");
             errors.print(log);
             throw e;
         }
@@ -904,8 +943,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         //##################################################################
         File[] javaRes = rsrc.listFiles((dir, name) -> name.endsWith(".zip"));
         assert javaRes != null;
+        Arrays.sort(javaRes, Comparator.comparing(File::getName));
         File[] bedrockRes = rsrc.listFiles((dir, name) -> name.endsWith(".mcpack"));
         assert bedrockRes != null;
+        Arrays.sort(bedrockRes, Comparator.comparing(File::getName));
         if (DO_PACK_VALIDATION) {
             javaRes = Stream.of(javaRes).filter((f) -> { //Disable pack validation
                 boolean hasInfo = false;
@@ -923,19 +964,19 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     }
                     zis.close();
                 } catch (IOException e) {
-                    log.warning(String.format(Messages.PACK_LOAD_IOEXCEPTION, f.getName(), e));
+                    log.warning(String.format("Found .zip (%s) in resourcepacks-folder, but there was an exception while checking it! %s", f.getName(), e));
                 }
                 if (!hasInfo) {
-                    log.warning(String.format(Messages.PACK_LOAD_MISSING_MCMETA, f.getName()));
+                    log.warning(String.format("Found .zip (%s) in resourcepacks-folder, but it is missing a pack.mcmeta!!", f.getName()));
                     return false;
                 }
                 if (!hasPng) {
-                    log.warning(String.format(Messages.PACK_LOAD_MISSING_IMAGE, f.getName()));
+                    log.warning(String.format("Found .zip (%s) in resourcepacks-folder, but it is missing a pack icon!", f.getName()));
                     return false;
                 }
                 return true;
             }).toArray(File[]::new);
-            if (GEYSER_UTILS != null) {
+            if (!DISABLE_GEYSER_SUPPORT) {
                 bedrockRes = Stream.of(bedrockRes).filter((f) -> {
                     boolean hasInfo = false;
                     boolean hasPng = false;
@@ -955,11 +996,11 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                         throw new RuntimeException(e);
                     }
                     if (!hasInfo) {
-                        log.warning(String.format(Messages.PACK_LOAD_MISSING_MANIFEST, f.getName()));
+                        log.warning(String.format("Found .zip (%s) in resourcepacks-folder, but it is missing a manifest!", f.getName()));
                         return false;
                     }
                     if (!hasPng) {
-                        log.warning(String.format(Messages.PACK_LOAD_MISSING_IMAGE, f.getName()));
+                        log.warning(String.format("Found .zip (%s) in resourcepacks-folder, but it is missing a pack icon!", f.getName()));
                         return false;
                     }
                     return true;
@@ -981,7 +1022,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
         System.arraycopy(bedrockRes, 0, bedrock_packs, 1, bedrockRes.length);
         //Uploading resourcepacks
         try {
-            int i = 0;
+            int i = 1;
             for (File ff : javaRes) { //Normal java resourcepacks
                 File f = new File(cache.getAbsolutePath() + "/" + ff.getName());
                 f.createNewFile();
@@ -992,10 +1033,10 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 i++;
             }
             {
-                java_infos[i] = uploadResourcepack(rpackJava, generatedPackUUID, rpackJava.getName(), false);
+                java_infos[0] = uploadResourcepack(rpackJava, generatedPackUUID, rpackJava.getName(), false);
             }
-            if (GEYSER_UTILS != null) {
-                i = 0;
+            if (!DISABLE_GEYSER_SUPPORT) {
+                i = 1;
                 for (File ff : bedrockRes) { //Normal bedrock resourcepacks
                     File f = new File(cache.getAbsolutePath() + "/" + ff.getName());
                     f.createNewFile();
@@ -1006,7 +1047,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     i++;
                 }
                 {
-                    bedrock_infos[i] = uploadResourcepack(rpackBedrock, generatedPackUUID, rpackBedrock.getName(), true);
+                    bedrock_infos[0] = uploadResourcepack(rpackBedrock, generatedPackUUID, rpackBedrock.getName(), true);
                 }
             }
 //            if (enableGeyser) { //Generate bedrock item mappings
@@ -1046,7 +1087,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //                }
 //            }
         } catch (Exception e1) {
-            log.warning(Messages.FAIL_LOAD_RESOURCEPACK +" " + e1);
+            log.warning("Failed to load resourcepacks!" +" " + e1);
         }
 
         loadTimings.add(Map.entry("pack uploading", System.nanoTime()));
@@ -1059,16 +1100,20 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
             try {
                 Runtime.getRuntime().exec(new String[]{UPLOADSCRIPT});
             } catch (IOException e) {
-                log.warning(String.format(Messages.FAIL_UPLOAD_SCRIPT, UPLOADSCRIPT, e));
+                log.warning(String.format("Failed to execute script '%s'! %s", UPLOADSCRIPT, e));
             }
-        //Reload data
-        this.datareload = true;
-//		Bukkit.reloadData();
         //Register recipes
         item_container.recipify();
+        item_container.geyserfy();
+        if(GEYSER_UTILS != null) {
+            GEYSER_UTILS.reload(item_container.getGeyserCustomItemMappings(), bedrock_packs);
+        }
         //Mark as enabled
         this.enabled = true;
+        this.alreadyConfiguredGeyser = false;
     }
+
+
 
     public void loadRecipes() {
         item_container.getRecipes().forEach((a, b) -> {
@@ -1083,9 +1128,9 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public void writeDatapackData() {
         try {
 //			log.info("Writing datapack with " + DATAPACK_WRITER.getFiles() + " files à " + DATAPACK_WRITER.getSize() + " namespaces!");
-            DATAPACK_WRITER.build();
+            DATAPACK_WRITER.build(GENERATED_DATAPACK_PATH);
         } catch (IOException e) {
-            log.warning(String.format(Messages.FAIL_WRITE_DATAPACK, e));
+            log.warning(String.format("Failed to write datapack! %s", e));
             e.printStackTrace();
         }
 //		log.info("Reloading minecraft data...");
@@ -1175,7 +1220,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     //Removed all state-changing code (eg. invisibility) to make the process more forgiving
 
     //Generally, resourcepacks are sent to the player in configuration phase, but on eg. reload, it would be game-phase
-    public void sendRessourcePacksToPlayer(PlayerCommonConnection p, boolean allowBlocking) throws IllegalStateException {
+    public void sendRessourcePacksToPlayer(PlayerConnection p, boolean allowBlocking, boolean use_bedrockPacks) throws IllegalStateException {
         //		String uniquePlayerKey = getUniquePlayerKey(p.getName());
 //        boolean bedrock = isBedrockPlayer(p);
 //        boolean initConnection = !loadingPlayers.containsKey(p); //Always true for java players
@@ -1201,12 +1246,19 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
 //        updateVelocityResourcepacks(p, false); //Since the player is here, update the list of resourcepacks. Include mappings if it's a bedrock player
         //Handle pack loading
         String host = getHost(p);
+//        log.info("SENDING RP PACKS " + use_bedrockPacks);
+        //TODO idea: proxy will try to connect the geyser player to the rpm server, rpm server will
+        //TODO  send rps (and mappings), proxy player declines rps since they cannot be loaded anymore,
+        //TODO ->autoreconnects bedrock player with intended rps, checks rps, rp load succeeds-> bedrockplayer joins
+//        if(isGeyserPlayer) //TODO send mappings before resourcepacks.
+//            sendMappings();
+        final var infos = use_bedrockPacks ? bedrock_infos : java_infos;
 //        if (!bedrock) {
-            if (java_infos.length != 0) {
+            if (infos.length != 0) {
 //                    var first = packs[0].toRessourcepackInfo(host);
-                ResourcePackInfo[] other = new ResourcePackInfo[java_infos.length];
-                for (int i = 0; i < java_infos.length; i++)
-                    other[i] = java_infos[i].toRessourcepackInfo(host);
+                ResourcePackInfo[] other = new ResourcePackInfo[infos.length];
+                for (int i = 0; i < infos.length; i++)
+                    other[i] = infos[i].toRessourcepackInfo(host);
                 sendRessourcePacks(p, other, allowBlocking);
 //                    p.sendResourcePacks(first, other);
 //                    limboPlayer(p/*, LIMBO_WITH_PACKETBLOCK, LIMBO_WITH_WORLD*/);
@@ -1219,7 +1271,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     }
 
 
-    public void sendRessourcePacks(PlayerCommonConnection connection, ResourcePackInfo[] infos, boolean block) {
+    public void sendRessourcePacks(PlayerConnection connection, ResourcePackInfo[] infos, boolean block) {
         //TODO
     	switch (connection) {
     	case PlayerConfigurationConnection con: { //Preferred time, will sent packs in configuration phase
@@ -1228,7 +1280,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 if(string != null)
                     con.disconnect(Component.text(string).color(NamedTextColor.RED).append(Component.text(" (ConfigConnection)")));
             };
-    		log.warning("DEBUG: " + con.getProfile().getName() + " send packs using configuration connection");
+//    		log.warning("DEBUG: " + con.getProfile().getName() + " send packs using configuration connection");
 			con.getAudience().sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
 		    		  .callback(getCallback(future, callback, (uuid)->{
                           for(final var i : infos)
@@ -1251,7 +1303,7 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                     con.getPlayer().kick(Component.text(string).color(NamedTextColor.RED).append(Component.text(" (GameConnection)")),
                             Cause.RESOURCE_PACK_REJECTION);
             };
-    		log.warning("DEBUG: " + con.getPlayer().getName() + " send packs using game connection");
+//    		log.warning("DEBUG: " + con.getPlayer().getName() + " send packs using game connection");
     		con.getPlayer().sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(Set.of(infos))
 		    		  .callback(getCallback(future, callback, (uuid)->{
                           for(final var i : infos)
@@ -1308,7 +1360,59 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     	};
     }
 
-//    //Sends an information message to the (maybe not present) velocity proxy, telling what player will need to access what packs
+    //Sends bedrock mappings
+    public void sendPluginMessage(Player connection) {
+        final var mappings = item_container.getSerializedGeyserCustomItemMappings();
+        final var packSiz = RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE*bedrock_infos.length+1;
+        final var bedrockPacks = new byte[packSiz+mappings.length];
+        bedrockPacks[0] = (byte) bedrock_infos.length;
+        for(int i = 0; i < bedrock_infos.length; i++) {
+            System.arraycopy(bedrock_infos[i].getMatchr().getBytes(), 0, bedrockPacks, 1+i*RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE, RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE);
+        }
+        System.arraycopy(mappings, 0, bedrockPacks, packSiz, mappings.length);
+        connection.sendPluginMessage(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER, bedrockPacks);
+        connection.getConnection().sendPluginMessage(this, RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER, bedrockPacks);
+//        log.info("LISTENING " + connection.getListeningPluginChannels());
+//        log.info("Sent plugin message! V3 " + RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER);
+        alreadyConfiguredGeyser = true;
+    }
+
+//    @EventHandler
+//    public void eventTest(PlayerToggleSneakEvent event) {
+//        sendPluginMessage(event.getPlayer());
+//    }
+
+
+//    //Called when the player is a bedrock player
+//    @Override
+//    public void onPluginMessageReceived(@NotNull String channel, @NotNull PlayerConnection connection, byte @NotNull [] message) {
+//        if(!enabled)
+//            return;
+//        log.info("Received plugin message!! " + channel + " " + connection);
+//        log.info(""+connection.getClass());
+//        if (!channel.equals(RessourcepackConnectionUtil.CHANNEL_MESSAGE_ID_REGISTER)) {
+//            return;
+//        }
+//        if(connection instanceof PlayerCommonConnection cc)
+//            sendPluginMessage(cc);
+//    }
+
+//    @Override
+//    public void onPluginMessageReceived(@NotNull String channel, @NotNull Player player, byte @NotNull [] message) {
+//        //Do nothing
+//    }
+
+
+
+
+
+
+
+
+
+
+
+    //    //Sends an information message to the (maybe not present) velocity proxy, telling what player will need to access what packs
 //    //The sent byte array will have following format:
 //    //[byte java_resourcepacks_count]+[java_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
 //    //+[byte bedrock_resourcepacks_count]+[bedrock_resourcepacks_count times the mtchr of size RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE ]
@@ -1341,10 +1445,18 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
                 reload();
             } catch (IOException e) {
                 throw new RuntimeException(e);
-            } //Try reload
+            }
             setLoad();
-            loadRecipes();
         }
+    }
+    @EventHandler(ignoreCancelled = true)
+    public void onServerResourcesReloadedEvent(ServerResourcesReloadedEvent event) throws IOException {
+        if(!isManagerEnabled())
+            return;
+        if(datareload)
+            return;
+//        Bukkit.broadcast(Component.text("RELOAD EVENT"));
+        reload();
     }
 
     //RECIPE FIXING########################################
@@ -1517,13 +1629,13 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     public void onInventoryClickEvent(InventoryClickEvent event) {
         if (!isManagerEnabled())
             return;
-        sites.handleClick(event);
+        sites.handleClick(event, this);
     }
     @EventHandler(ignoreCancelled = true)
     public void onInventoryDragEvent(InventoryDragEvent event) {
         if (!isManagerEnabled())
             return;
-        sites.handleClick(event);
+        sites.handleClick(event, this);
     }
 
     //ITEM FIXING##########################################
@@ -1573,68 +1685,52 @@ public class Main extends JavaPlugin implements Listener, RessourcePackManagerAp
     //RESOURCEPACK SENDING##############################################
 
     //Old-school join event
-//  @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-//  public void onPlayerJoinEvent(PlayerJoinEvent event) {
-//      if (!isManagerEnabled())
-//          return;
+  @EventHandler
+  public void onPlayerJoinEvent(PlayerJoinEvent event) {
+      if (!isManagerEnabled())
+          return;
+      if(!alreadyConfiguredGeyser)
+        sendPluginMessage(event.getPlayer());
 //      var p = event.getPlayer();
 //      sendRessourcePacksToPlayer(p, event.joinMessage());
 //      updatePackStatus(p, loadingPlayers.get(p));
 //      //First after loading resourcepacks!
 //      event.joinMessage(null);
-//  }
+  }
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAsyncPlayerConnectionConfigureEvent(AsyncPlayerConnectionConfigureEvent event) {
         if (!isManagerEnabled())
             return;
         final var connection = event.getConnection();
-        if(GEYSER_UTILS != null) //Do not send resourcepacks if geyser is locally installed.
+        if(GEYSER_UTILS != null) //Do not send resourcepacks if geyser is locally installed and player is bedrock
             if(GEYSER_UTILS.isGeyserPlayer(connection))
                 return;
-        sendRessourcePacksToPlayer(connection, true);
+        sendRessourcePacksToPlayer(connection, true, false);
     }
 
-	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-	public void onPlayerJoinEvent(PlayerJoinEvent event) {
-	    if (!isManagerEnabled())
-	        return;
-//	    if(isBedrockPlayer(event.getPlayer().getConnection()))
-//	    	Bukkit.getScheduler().runTaskLater(that, () -> GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(event.getPlayer(), Bukkit.getPort(), bedrock_infos), 1);
-	}
+//	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+//	public void onPlayerJoinEvent(PlayerJoinEvent event) {
+//	    if (!isManagerEnabled())
+//	        return;
+////	    if(isBedrockPlayer(event.getPlayer().getConnection()))
+////	    	Bukkit.getScheduler().runTaskLater(that, () -> GeyserConnectionUtilsImpl.sendResourcePacks2BedrockPlayer(event.getPlayer(), Bukkit.getPort(), bedrock_infos), 1);
+//	}
 
     public static class Messages {
-    	//TODO remove system messages (eg. UNREGISTERED_NETTY_HANDLER)
-        public static String CONFIG_LOAD_FAIL = "Failed to load config! %s";
-        public static String MESSAGE_LOAD_FAIL = "Failed to load messages! %s";
-        public static String PLAYER_DATA_DESERIALIZE_FAIL = "Failed to deserialize player data! %s";
-        public static String PLAYER_DATA_SERIALIZE_FAIL = "Failed to serialize player data! %s";
-        public static String INGAME_INVALID_ITEM = "Unknown custom item with tags %s!";
-        public static String FAIL_UPLOAD_SCRIPT = "Failed to execute script '%s'! %s";
-        public static String FAIL_LOAD_RESOURCEPACK = "Failed to load resourcepacks!";
-        public static String PACK_LOAD_IOEXCEPTION = "Found .zip (%s) in resourcepacks-folder, but there was an exception while checking it! %s";
-        public static String PACK_LOAD_MISSING_MCMETA = "Found .zip (%s) in resourcepacks-folder, but it is missing a pack.mcmeta!!";
-        public static String PACK_LOAD_MISSING_IMAGE = "Found .zip (%s) in resourcepacks-folder, but it is missing a pack icon!";
-        public static String PACK_LOAD_MISSING_MANIFEST = "Found .zip (%s) in resourcepacks-folder, but it is missing a manifest!";
+//    public static String PLAYER_DATA_DESERIALIZE_FAIL = "Failed to deserialize player data! %s";
+//        public static String PLAYER_DATA_SERIALIZE_FAIL = "Failed to serialize player data! %s";
+//        public static String INGAME_INVALID_ITEM = "Unknown custom item with tags %s!";
+//    public static String CLIENT_RELOADING_PACKS = "Reloading Resssources!";
+
         public static String CLIENT_DECLINED_PACK = "You need to allow the resourcepack to play on this server! (%s)\n Check the Server-info and set to either 'Prompt' or 'Enabled'.";
         public static String CLIENT_FAILED_PACK = "Failed to reload '%s'! Try rejoining, or report to admin.";
         public static String CLIENT_FAILED_URI_PACK = "Invalid uri '%s'! Try rejoining, or report to admin.";
         public static String CLIENT_FAILED_DOWNLOAD_PACK = "Failed to download '%s'! Try rejoining, or report to admin.";
-        public static String FAIL_WRITE_DATAPACK = "Failed to write datapack! %s";
-        public static String FAILED_LOAD_PACK_FROM_FILE = "Found file %s, but failed to load as a pack! %s";
-        public static String FAILED_LOAD_PACK_FROM_FILE_ERROR = "Found file %s, but an error occured while loading! %s";
-        public static String REGISTERED_NETTY_HANDLER = "Registered netty handler (hosting resourcepacks)!";
-        public static String REGISTERED_COMMANDS = "Registered commands!";
-        public static String UNREGISTERED_NETTY_HANDLER = "Unregistered netty handler!";
-        public static String UNEXPECTED_FAILITURE = "Failed to load packs! All known collected errors: ";
-        public static String LOADED_PACK = "Loaded pack '%s' with %s Errors!";
-        public static String FAILED_MUTATE_MANIFEST = "Failed to update UUID of default pack! Manifest might be invalid. %s";
-        public static String MISSING_DEPENDENCY = "Missing dependency '%s'! This pack will not be loaded!";
-        public static String MISSING_DEPENDENCY_2 = "Missing dependencies! one of %s";
-        public static String CLIENT_RELOADING_PACKS = "Reloading Resssources!";
-        public static String COMMAND_FAILED_RELOAD = "Failed to reload custom packs! %s";
+        public static String COMMAND_FAILED_RELOAD = "Failed to reload!";
         public static String COMMAND_PLAYERS_ONLY = "Only players can execute this command!";
         public static String COMMAND_NO_ITEMS = "No items registered!";
         public static String RESOURCEPACK_PROMPT = "Download required resourcepacks";
+        public static String NOT_ENABLED = "Not enabled.";
     }
 
 //    public static class tempPlayerDat/*(int[] rp, Component joinMessage, Component titlt)*/ {

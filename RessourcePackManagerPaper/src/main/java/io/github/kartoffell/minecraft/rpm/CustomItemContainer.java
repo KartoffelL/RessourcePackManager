@@ -8,6 +8,7 @@ import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.datacomponent.item.ItemLore;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -20,21 +21,25 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.util.*;
 
 public class CustomItemContainer {
 
     public static String defaultNameSpace = "dev";
     public static String defaultGovenor = "rpm";
-    private short currentSessionUpdateFixerUUID = 0;
-    private NamespacedKey updateFixerKey = new NamespacedKey("resourcepackmng", "updatefixer"); //Sometimes custom items marked as Ingredient or Product get updated (exluding some aspects, eg. count/enchantments).
-    //	private NamespacedKey lockedKey = new NamespacedKey("resourcepackmng", "locked"); //Ingredient items are always locked and updated
-    private NamespacedKey blockerKey = new NamespacedKey("resourcepackmng", "blocker"); //Blocked items, that have been removed from the game. Are made useless
+//    private short currentSessionUpdateFixerUUID = 0;
+//    private NamespacedKey updateFixerKey = new NamespacedKey("resourcepackmng", "updatefixer"); //Sometimes custom items marked as Ingredient or Product get updated (exluding some aspects, eg. count/enchantments).
+//    //	private NamespacedKey lockedKey = new NamespacedKey("resourcepackmng", "locked"); //Ingredient items are always locked and updated
+//    private NamespacedKey blockerKey = new NamespacedKey("resourcepackmng", "blocker"); //Blocked items, that have been removed from the game. Are made useless
     private Map<NamespacedKey, CustomRecipeData> recipes;
     private Map<NamespacedKey, CustomItem> parsedItems = new HashMap<>();
+    private List<GeyserCustomItemMapping> geyserCustomItemMappings = new ArrayList<>();
+    private byte[] geyserCustomItemMappings_serialized = null;
 
     public CustomItemContainer(short id) {
-        this.currentSessionUpdateFixerUUID = id;
+//        this.currentSessionUpdateFixerUUID = id;
     }
 
     public static boolean isCustomItem(ItemStack item) {
@@ -50,17 +55,17 @@ public class CustomItemContainer {
         return governor.equals(CustomItemContainer.defaultGovenor);
     }
 
-    public static ItemStack generateSterileItem(Material m) {
-        ItemStack item = new ItemStack(m);
-        Set<DataComponentType> types = item.getDataTypes();
-        for (DataComponentType type : types)
-            item.unsetData(type);
-        return item;
-    }
-
-    public short getCurrentSessionUpdateFixerUUID() {
-        return currentSessionUpdateFixerUUID;
-    }
+//    public static ItemStack generateSterileItem(Material m) {
+//        ItemStack item = new ItemStack(m);
+//        Set<DataComponentType> types = item.getDataTypes();
+//        for (DataComponentType type : types)
+//            item.unsetData(type);
+//        return item;
+//    }
+//
+//    public short getCurrentSessionUpdateFixerUUID() {
+//        return currentSessionUpdateFixerUUID;
+//    }
 
     public NBTProcessor getNBTProcessor() {
         return (a, b) -> {
@@ -151,13 +156,13 @@ public class CustomItemContainer {
 //        return ci.getCIType() == CUSTOM_ITEM_TYPE.INGREDIENT;
 //    }
 
-    public boolean isBlocker(ItemStack i) {
-        ItemMeta im = i.getItemMeta();
-        PersistentDataContainer c2 = im.getPersistentDataContainer();
-        if (!c2.has(blockerKey))
-            return false;
-        return c2.get(blockerKey, PersistentDataType.BOOLEAN);
-    }
+//    public boolean isBlocker(ItemStack i) {
+//        ItemMeta im = i.getItemMeta();
+//        PersistentDataContainer c2 = im.getPersistentDataContainer();
+//        if (!c2.has(blockerKey))
+//            return false;
+//        return c2.get(blockerKey, PersistentDataType.BOOLEAN);
+//    }
 
     public CustomItem getCustomItem(ItemStack item) {
         if (item == null)
@@ -180,37 +185,44 @@ public class CustomItemContainer {
         parsedItems.forEach((a, b) -> b.unregister());
     }
 
-    public ItemStack generateBlocked(ItemStack item, String message) {
-        ItemStack nw = CustomItemContainer.generateSterileItem(Material.BARRIER);
-        ItemMeta im = nw.getItemMeta();
-        PersistentDataContainer c2 = im.getPersistentDataContainer();
-        c2.set(updateFixerKey, PersistentDataType.SHORT, currentSessionUpdateFixerUUID);
-        c2.set(blockerKey, PersistentDataType.BOOLEAN, true);
-        im.addAttributeModifier(Attribute.BLOCK_INTERACTION_RANGE, new AttributeModifier(updateFixerKey, -1, Operation.ADD_SCALAR, EquipmentSlotGroup.ANY));
-        im.addAttributeModifier(Attribute.ENTITY_INTERACTION_RANGE, new AttributeModifier(updateFixerKey, -1, Operation.ADD_SCALAR, EquipmentSlotGroup.ANY));
-        nw.setItemMeta(im);
-        nw.setData(DataComponentTypes.ITEM_MODEL, Material.BARRIER.getDefaultData(DataComponentTypes.ITEM_MODEL));
-        if (item.hasData(DataComponentTypes.CUSTOM_NAME))
-            nw.setData(DataComponentTypes.CUSTOM_NAME, item.getData(DataComponentTypes.CUSTOM_NAME));
-        if (item.hasData(DataComponentTypes.MAX_STACK_SIZE))
-            nw.setData(DataComponentTypes.MAX_STACK_SIZE, item.getData(DataComponentTypes.MAX_STACK_SIZE));
-        if (item.hasData(DataComponentTypes.ITEM_NAME))
-            nw.setData(DataComponentTypes.ITEM_NAME, item.getData(DataComponentTypes.ITEM_NAME));
-        if (item.hasData(DataComponentTypes.CUSTOM_MODEL_DATA))
-            nw.setData(DataComponentTypes.CUSTOM_MODEL_DATA, item.getData(DataComponentTypes.CUSTOM_MODEL_DATA));
-        {
-            var lines = item.getDataOrDefault(DataComponentTypes.LORE, ItemLore.lore().build());
-            var bld = ItemLore.lore();
-            bld.addLines(lines.lines());
-            bld.addLine(Component.text(message).color(TextColor.color(1.0f, 0.2f, 0.2f)));
-            nw.setData(DataComponentTypes.LORE, bld.build());
-        }
-        nw.setAmount(item.getAmount());
-        return nw;
-    }
+//    public ItemStack generateBlocked(ItemStack item, String message) {
+//        ItemStack nw = CustomItemContainer.generateSterileItem(Material.BARRIER);
+//        ItemMeta im = nw.getItemMeta();
+//        PersistentDataContainer c2 = im.getPersistentDataContainer();
+//        c2.set(updateFixerKey, PersistentDataType.SHORT, currentSessionUpdateFixerUUID);
+//        c2.set(blockerKey, PersistentDataType.BOOLEAN, true);
+//        im.addAttributeModifier(Attribute.BLOCK_INTERACTION_RANGE, new AttributeModifier(updateFixerKey, -1, Operation.ADD_SCALAR, EquipmentSlotGroup.ANY));
+//        im.addAttributeModifier(Attribute.ENTITY_INTERACTION_RANGE, new AttributeModifier(updateFixerKey, -1, Operation.ADD_SCALAR, EquipmentSlotGroup.ANY));
+//        nw.setItemMeta(im);
+//        nw.setData(DataComponentTypes.ITEM_MODEL, Material.BARRIER.getDefaultData(DataComponentTypes.ITEM_MODEL));
+//        if (item.hasData(DataComponentTypes.CUSTOM_NAME))
+//            nw.setData(DataComponentTypes.CUSTOM_NAME, item.getData(DataComponentTypes.CUSTOM_NAME));
+//        if (item.hasData(DataComponentTypes.MAX_STACK_SIZE))
+//            nw.setData(DataComponentTypes.MAX_STACK_SIZE, item.getData(DataComponentTypes.MAX_STACK_SIZE));
+//        if (item.hasData(DataComponentTypes.ITEM_NAME))
+//            nw.setData(DataComponentTypes.ITEM_NAME, item.getData(DataComponentTypes.ITEM_NAME));
+//        if (item.hasData(DataComponentTypes.CUSTOM_MODEL_DATA))
+//            nw.setData(DataComponentTypes.CUSTOM_MODEL_DATA, item.getData(DataComponentTypes.CUSTOM_MODEL_DATA));
+//        {
+//            var lines = item.getDataOrDefault(DataComponentTypes.LORE, ItemLore.lore().build());
+//            var bld = ItemLore.lore();
+//            bld.addLines(lines.lines());
+//            bld.addLine(Component.text(message).color(TextColor.color(1.0f, 0.2f, 0.2f)));
+//            nw.setData(DataComponentTypes.LORE, bld.build());
+//        }
+//        nw.setAmount(item.getAmount());
+//        return nw;
+//    }
 
     public Map<NamespacedKey, CustomItem> getParsedItems() {
         return parsedItems;
+    }
+
+    public List<GeyserCustomItemMapping> getGeyserCustomItemMappings() {
+        return geyserCustomItemMappings;
+    }
+    public byte[] getSerializedGeyserCustomItemMappings() {
+        return geyserCustomItemMappings_serialized;
     }
 
     public void setParsedItems(Map<NamespacedKey, CustomItem> parsedItems) {
@@ -312,6 +324,19 @@ public class CustomItemContainer {
             for (CustomRecipeData customRecipeData : re) r.put(customRecipeData.key(), customRecipeData);
         });
         this.recipes = Collections.unmodifiableMap(r);
+    }
+
+    public void geyserfy() {
+        geyserCustomItemMappings.clear();
+        final var serirializer = LegacyComponentSerializer.legacySection();
+        parsedItems.forEach((identifier, item)->{
+            geyserCustomItemMappings.add(GeyserCustomItemMapper.map(identifier, item, serirializer));
+        });
+        final var baos = new ByteArrayOutputStream();
+        final var dos = new DataOutputStream(baos);
+        for(final var itm : geyserCustomItemMappings)
+            itm.serialize(dos);
+        geyserCustomItemMappings_serialized = baos.toByteArray();
     }
 
     public Map<NamespacedKey, CustomRecipeData> getRecipes() {

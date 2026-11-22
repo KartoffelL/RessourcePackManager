@@ -16,8 +16,7 @@ import java.io.File;
 import java.io.FilenameFilter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.logging.Logger;
@@ -169,11 +168,13 @@ public class PackLoader {
     }
 
     public static void loadPackItems(PackAccess pacc, CustomItemContainer item_container, String namespace, ConcurrentLinkedQueue<ParseError> errorCollector) {
+//        Logger.getAnonymousLogger().info(""+pacc.hasFile("rpm/items"));
         if (!pacc.hasFile("rpm/items"))
             return;
         HashMap<Material, String> valid = new HashMap<>();
         {
             String[] items = pacc.listDirectories("rpm/items/");
+//            Logger.getAnonymousLogger().info("asd "+Arrays.toString(items));
             for (String i : items) {
                 String name = Files.getNameWithoutExtension(i).toUpperCase();
                 Material m = Material.getMaterial(name);
@@ -187,7 +188,7 @@ public class PackLoader {
             }
         }
         valid.forEach((a, b) -> {
-            String[] customItems = pacc.listFilesRecur(b, new FilenameFilter() {
+            String[] customItems = pacc.listFilesRecur("rpm/items/"+b, new FilenameFilter() {
 
                 @Override
                 public boolean accept(File pathname, String name) {
@@ -198,7 +199,8 @@ public class PackLoader {
             for (String ci_json : customItems) {
                 String name = Files.getNameWithoutExtension(ci_json);
                 NamespacedKey nameKey = Util.getDefaultNameSpace(name, namespace);
-                String base = new File(ci_json).getParent() + "/" + name;
+//                                Logger.getAnonymousLogger().info(ci_json);
+                String base = ci_json.substring(0, ci_json.lastIndexOf('.'));
                 try {
 //					String ci_item = base+".item";
 //					if(!pacc.hasFile(ci_item)) {

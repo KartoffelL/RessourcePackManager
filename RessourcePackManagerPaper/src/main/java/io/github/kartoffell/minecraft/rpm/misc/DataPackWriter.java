@@ -3,6 +3,7 @@ package io.github.kartoffell.minecraft.rpm.misc;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.kartoffell.minecraft.rpm.Main;
 import org.bukkit.NamespacedKey;
 
 import java.io.File;
@@ -20,18 +21,18 @@ public class DataPackWriter {
 
     }
 
-    public static Builder builder(String worldName) {
-        return new Builder(new File(worldName));
+    public static Builder builder() {
+        return new Builder();
     }
 
     public static class Builder {
-        private File world;
+//        private File world;
         private HashMap<String, byte[]> files = null;
         private HashMap<String, Builder> namespaces = null;
         private String namespace = null;
 
-        private Builder(File worldFolder) {
-            this.world = worldFolder;
+        private Builder() {
+//            this.world = worldFolder;
             this.namespaces = new HashMap<>();
         }
 
@@ -203,9 +204,8 @@ public class DataPackWriter {
             f.delete();
         }
 
-        public void build() throws IOException {
-            world.mkdir();
-            File pckf = new File(world.getAbsolutePath() + "/g_en");
+        public void build(Path path) throws IOException {
+            File pckf = path.toFile();
             if (pckf.exists())
                 dltr(pckf);
             pckf.mkdir();

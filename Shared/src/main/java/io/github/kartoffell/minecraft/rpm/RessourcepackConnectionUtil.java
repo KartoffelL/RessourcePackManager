@@ -12,9 +12,11 @@ import io.netty.handler.codec.http.HttpResponseEncoder;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.DefaultEventExecutorGroup;
 import io.netty.util.concurrent.EventExecutorGroup;
+import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.Random;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
@@ -24,7 +26,7 @@ import java.util.function.Function;
  */
 public class RessourcepackConnectionUtil extends ChannelInboundHandlerAdapter {
 
-    public static final String CHANNEL_MESSAGE_ID_REGISTER = "ressourcepackmanager:register";
+    public static final String CHANNEL_MESSAGE_ID_REGISTER = "rpm:geyser_register";
     public static final HttpResponseEncoder encoder = new HttpResponseEncoder();
     public static final String HANDLER_NAME = "ressourcepackmanager";
     public static final int RESSOURCEPACK_KEY_SIZE = 16;
@@ -32,8 +34,7 @@ public class RessourcepackConnectionUtil extends ChannelInboundHandlerAdapter {
     public static double DOWNLOAD_TIME_PER_KB = 1 / 1200.0;
     public static int MAX_URL_LENGTH = 100;
     public static String RESPONSETEMPLATE = "HTTP/1.1 200 OK\nContent-Length: %s\n" + HttpHeaderNames.CONTENT_TYPE + ": application/zip\n" + HttpHeaderNames.CONNECTION + ": " + HttpHeaderValues.CLOSE + "\n\n";
-    private static Random random = new Random(System.nanoTime());
-    public Function<String, ByteBuffer> MAP;
+    public Function<String, @Nullable ByteBuffer> MAP;
     public EventExecutorGroup offloadGroup =
             new DefaultEventExecutorGroup(1); // or CPU count
 
@@ -42,8 +43,10 @@ public class RessourcepackConnectionUtil extends ChannelInboundHandlerAdapter {
         MAP = mAP;
     }
 
-    public static byte[] generateKey(boolean bedrock) {
+        private static final Random random = new Random(System.nanoTime());
+    public static byte[] generateKey(UUID uuid, boolean bedrock) {
         var nkey = new byte[RessourcepackConnectionUtil.RESSOURCEPACK_KEY_SIZE];
+        random.setSeed(uuid.hashCode());
         if (bedrock) {
             for (int i = 0; i < nkey.length - 7; i++)
                 nkey[i] = (byte) ('A' + random.nextInt(25));

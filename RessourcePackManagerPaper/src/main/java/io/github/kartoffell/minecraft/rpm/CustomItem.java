@@ -11,6 +11,7 @@ import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -87,7 +88,7 @@ public class CustomItem {
     private volatile ItemStack item;
 //    private volatile CUSTOM_ITEM_TYPE type = null;
     private volatile String bedrockCreativeGroup;
-    private volatile Bedrock_CreativeCategory bedrockCreativeCategory;
+    private volatile Bedrock_CreativeCategory bedrockCreativeCategory; //Currently does nothing //TODO fix bedrock item summoning
     private volatile boolean isHandheld;
     //	private NamespacedKey[] recipes = new NamespacedKey[0];
 //	private HashMap<Entity, Long> cooldown = new HashMap<>();
@@ -325,7 +326,27 @@ public class CustomItem {
         checkInvalidity();
         if (item == null)
             throw new RequiredItemMissingParseError("Required Item Object '" + getDataName() + "' is corrupted!");
-        return item;
+        return item.clone();
+    }
+    /**
+     * Returns a copy
+     *
+     * @return
+     */
+    public ItemStack getItem(String datacomponents) {
+        var res = getItem();
+        var tm = Bukkit.getItemFactory().createItemStack("air"+datacomponents);
+        var comp = tm.getDataTypes();
+        Bukkit.broadcast(Component.text(comp.toString()));
+        for (DataComponentType c : comp) {
+           if(c instanceof DataComponentType.Valued vv) {
+               var v = tm.getData(vv);
+               res.setData(vv, v);
+           } else if(c instanceof DataComponentType.NonValued vv) {
+               res.setData(vv);
+           }
+        }
+        return item.clone();
     }
 
     public Material getType() {
